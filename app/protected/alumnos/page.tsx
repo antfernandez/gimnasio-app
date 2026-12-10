@@ -155,7 +155,7 @@ export default async function AlumnosPage({
 
       {params.creado === "1" && (
         <div className="rounded-[9px] border border-success/35 bg-success/10 px-4 py-3 text-sm text-success">
-          Alumno creado correctamente.
+          Alumno creado correctamente. Acceso al portal habilitado: usuario = su correo, clave inicial = 6 primeros dígitos del RUT + «Vl» (la cambiará al primer ingreso).
         </div>
       )}
       {params.actualizado === "1" && (

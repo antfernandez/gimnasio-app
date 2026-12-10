@@ -33,7 +33,7 @@ const COLUMNAS: ColDef[] = [
   { key: "apellidos", header: "Apellidos", grupo: "Identificación", requerida: true, width: 20, ayuda: "Texto.", ejemplo: "Pérez Soto" },
   { key: "fecha_nacimiento", header: "Fecha de nacimiento", grupo: "Identificación", width: 18, ayuda: "DD/MM/AAAA.", ejemplo: EJEMPLO_FECHA },
   { key: "sexo", header: "Sexo", grupo: "Identificación", width: 16, ayuda: "Lista: Femenino, Masculino, Otro, Prefiere no decir.", ejemplo: "Femenino" },
-  { key: "email", header: "Email", grupo: "Contacto", width: 26, ayuda: "Formato válido; único por gimnasio.", ejemplo: "maria@correo.cl" },
+  { key: "email", header: "Email", grupo: "Contacto", requerida: true, width: 26, ayuda: "Obligatorio para alumnos nuevos: es su usuario del portal. Formato válido; único.", ejemplo: "maria@correo.cl" },
   { key: "telefono", header: "Teléfono", grupo: "Contacto", width: 16, ayuda: "Se normaliza a +56… (celular de 9 dígitos o con prefijo 56).", ejemplo: "9 1234 5678" },
   { key: "direccion", header: "Dirección", grupo: "Contacto", width: 26, ayuda: "Texto.", ejemplo: "Av. Principal 123" },
   { key: "comuna", header: "Comuna", grupo: "Contacto", width: 16, ayuda: "Texto.", ejemplo: "Providencia" },
@@ -297,6 +297,8 @@ export type FilaImportable = {
   nombres: string;
   apellidos: string;
   email: string | null;
+  /** Spec 89: lo completa la importación al crear el acceso al portal. */
+  user_id?: string;
   telefono: string | null;
   fecha_nacimiento: string | null;
   sexo: string | null;
@@ -451,6 +453,11 @@ export function validarFilas(filas: FilaCruda[], ctx: ContextoValidacion): FilaR
         }
         if (rut && dueñoArchivo === undefined) emailsVistos.set(email, rut.rut);
       }
+    }
+
+    // Spec 89: el email es el usuario del portal; obligatorio salvo al actualizar un alumno existente.
+    if (!email && !(rut && ctx.existentes.has(rut.rut) && ctx.actualizar)) {
+      motivos.push("Email obligatorio");
     }
 
     const tel = telefono(v.telefono);

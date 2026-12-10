@@ -84,6 +84,7 @@ export function AlumnoForm({ action, alumno, submitLabel, acciones, accionTitulo
             name="email"
             type="email"
             placeholder="alumno@correo.cl"
+            required
             defaultValue={alumno?.email ?? ""}
           />
         </div>

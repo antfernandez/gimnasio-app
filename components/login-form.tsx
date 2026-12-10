@@ -173,13 +173,7 @@ export function LoginForm({
             </div>
             {tipo === "alumno" && (
               <p className="mt-6 text-center text-[0.95rem] text-muted-foreground">
-                ¿Aún no tienes cuenta?{" "}
-                <Link
-                  href="/auth/sign-up/alumno"
-                  className="text-secondary-foreground underline underline-offset-4"
-                >
-                  Regístrate aquí
-                </Link>
+                ¿No tienes acceso? Pídelo en tu gimnasio.
               </p>
             )}
             {tipo === "dueno" && (

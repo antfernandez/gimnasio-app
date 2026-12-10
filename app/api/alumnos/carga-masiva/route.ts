@@ -7,6 +7,7 @@ import {
   type ErrorCarga,
   type FilaResultado,
 } from "@/lib/carga-alumnos";
+import { crearAccesoAlumno, eliminarAccesoAlumno } from "@/lib/alumno-acceso";
 import { planesVigentes } from "@/lib/carga-alumnos-server";
 import { getPerfilExistente, requerirRol } from "@/lib/perfil";
 import { createClient } from "@/lib/supabase/server";
@@ -117,13 +118,35 @@ export async function POST(request: NextRequest) {
       motivo: r.motivos.join("; "),
     }));
 
+  // Spec 89: cada alumno nuevo recibe su acceso al portal (usuario = email). Si algo falla,
+  // se eliminan los accesos ya creados para no dejar usuarios sin alumno.
+  const creados: string[] = [];
+  const filasImportar = [];
+  for (const r of importables) {
+    const datos = { ...r.datos! };
+    if (r.estado === "valida" && datos.email) {
+      const acceso = await crearAccesoAlumno(datos.email, datos.rut, gimnasioId);
+      if ("error" in acceso) {
+        await Promise.all(creados.map(eliminarAccesoAlumno));
+        return NextResponse.json(
+          { error: `Fila ${r.fila} (${datos.email}): ${acceso.error} No se guardó ningún alumno.` },
+          { status: 409 },
+        );
+      }
+      creados.push(acceso.userId);
+      datos.user_id = acceso.userId;
+    }
+    filasImportar.push(datos);
+  }
+
   const { data, error } = await supabase.rpc("importar_alumnos", {
-    p_filas: importables.map((r) => r.datos),
+    p_filas: filasImportar,
     p_actualizar: actualizar,
     p_archivo: archivo.name,
     p_errores: errores,
   });
   if (error) {
+    await Promise.all(creados.map(eliminarAccesoAlumno));
     console.error("No se pudo importar alumnos", error);
     return NextResponse.json(
       { error: "No se pudo importar el lote; no se guardó ningún alumno. Intenta de nuevo." },

@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 
+import { cambiarEmailAcceso, crearAccesoAlumno, eliminarAccesoAlumno } from "@/lib/alumno-acceso";
 import { getPerfilActual } from "@/lib/perfil";
 import { estadoPlan } from "@/lib/planes";
 import { parseRut } from "@/lib/rut";
@@ -35,6 +36,7 @@ type AlumnoInput = {
   observaciones: string | null;
 };
 
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const SEXOS_VALIDOS = ["femenino", "masculino", "otro", "no_indica"];
 
 function readAlumnoForm(formData: FormData): AlumnoInput {
@@ -81,18 +83,31 @@ export async function createAlumno(
   const validationError = validateAlumnoInput(data);
   if (validationError) return { error: validationError };
 
+  if (!data.email || !EMAIL_RE.test(data.email)) {
+    return { error: "El correo electrónico es obligatorio y debe ser válido." };
+  }
+
   const perfilData = await getPerfilActual();
   if (!perfilData) redirect("/auth/login");
 
   const supabase = await createClient();
+  const acceso = await crearAccesoAlumno(
+    data.email,
+    parsedRut.rut,
+    perfilData.perfil.gimnasio_id,
+  );
+  if ("error" in acceso) return { error: acceso.error };
+
   const { error } = await supabase.from("alumnos").insert({
     gimnasio_id: perfilData.perfil.gimnasio_id,
     rut: parsedRut.rut,
     dig_ver: parsedRut.dv,
+    user_id: acceso.userId,
     ...data,
   });
 
   if (error) {
+    await eliminarAccesoAlumno(acceso.userId);
     if (error.code === "23505") {
       return { error: "Ya existe un alumno con ese RUT en tu gimnasio." };
     }
@@ -113,7 +128,24 @@ export async function updateAlumno(
   formData: FormData,
 ): Promise<AlumnoFormState> {
   const data = readAlumnoForm(formData);
+  if (!data.email || !EMAIL_RE.test(data.email)) {
+    return { error: "El correo electrónico es obligatorio y debe ser válido." };
+  }
   const supabase = await createClient();
+
+  // Spec 89: el email es el usuario del portal; si cambia, se actualiza también el acceso.
+  const { data: actual } = await supabase
+    .from("alumnos")
+    .select("user_id, email")
+    .eq("id", id)
+    .maybeSingle();
+  if (!actual) return { error: "No se encontró al alumno." };
+  const emailCambio = (actual.email ?? "").toLowerCase() !== data.email.toLowerCase();
+  if (emailCambio && actual.user_id) {
+    const r = await cambiarEmailAcceso(actual.user_id, data.email);
+    if ("error" in r) return { error: r.error };
+  }
+
   const { error } = await supabase
     .from("alumnos")
     .update({
@@ -133,6 +165,9 @@ export async function updateAlumno(
     .eq("id", id);
 
   if (error) {
+    if (emailCambio && actual.user_id && actual.email) {
+      await cambiarEmailAcceso(actual.user_id, actual.email);
+    }
     return { error: "No se pudo guardar la ficha. Intenta de nuevo." };
   }
 

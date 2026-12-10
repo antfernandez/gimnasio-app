@@ -37,3 +37,13 @@ export function formatRut(rut: number, dv: string): string {
   const withDots = String(rut).replace(/\B(?=(\d{3})+(?!\d))/g, ".");
   return `${withDots}-${dv}`;
 }
+
+/** Spec 89: sufijo fijo que completa la clave inicial para cumplir la política de
+ * contraseñas (mínimo 8, con letras y números; ver `lib/password.ts`). */
+const SUFIJO_CLAVE_INICIAL = "Vl";
+
+/** Spec 89: clave inicial del portal = 6 primeros dígitos del RUT (con ceros a la
+ * izquierda si es más corto) + sufijo fijo. El alumno debe cambiarla al primer ingreso. */
+export function passwordInicialDesdeRut(rut: number): string {
+  return `${String(rut).padStart(6, "0").slice(0, 6)}${SUFIJO_CLAVE_INICIAL}`;
+}

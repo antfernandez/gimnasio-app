@@ -2,6 +2,7 @@
 
 import { errorContrasena } from "@/lib/password";
 import { cn } from "@/lib/utils";
+import { marcarClaveCambiada } from "@/app/auth/update-password/actions";
 import { createClient } from "@/lib/supabase/client";
 import { BrandMark } from "@/components/brand-mark";
 import { Button } from "@/components/ui/button";
@@ -40,6 +41,7 @@ export function UpdatePasswordForm({
     try {
       const { data, error } = await supabase.auth.updateUser({ password });
       if (error) throw error;
+      await marcarClaveCambiada();
       const userId = data.user?.id;
       // No confiar solo en `user_metadata.rol` (Sprint 12): confirmar contra las
       // tablas reales, igual que hace `login-form.tsx`, para que el superadmin

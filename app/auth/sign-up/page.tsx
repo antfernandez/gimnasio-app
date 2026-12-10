@@ -1,8 +1,7 @@
 import { redirect } from "next/navigation";
 
-// Sprint 12: el dueño ya no se autoregistra (solo el Superadmin crea cuentas de
-// Admin, ver Parte C) — el único autorregistro que queda es el de alumno, así que
-// ya no hace falta un selector de rol acá.
+// Spec 89: no hay autorregistro. El acceso al portal lo crea el administrador al dar
+// de alta al alumno.
 export default function Page() {
-  redirect("/auth/sign-up/alumno");
+  redirect("/auth/login");
 }

@@ -26,6 +26,13 @@ export default async function PortalLayout({
   }
 
   const supabase = await createClient();
+  // Spec 89: la clave inicial (derivada del RUT) debe cambiarse antes de usar el portal.
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  if (user?.app_metadata?.debe_cambiar_clave === true) {
+    redirect("/auth/update-password");
+  }
   const { data: gimnasio } = await supabase
     .from("gimnasios")
     .select("*")
