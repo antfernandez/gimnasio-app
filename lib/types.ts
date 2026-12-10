@@ -336,6 +336,8 @@ export interface RegistroRutina {
   series_realizadas: number | null;
   reps_realizadas: number | null;
   peso_kg: number | null;
+  /** Spec 86: detalle por serie (hasta 3); nulo en registros anteriores. */
+  detalle_series: { serie: number; reps: number; peso: number }[] | null;
   /** Sprint 15: snapshot del peso planificado (campo `peso` de la plantilla) al
    * momento de registrar la sesión — mismo criterio que `*_planificadas`. */
   peso_planificado: string | null;

@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 
+import { validarSeries, type SerieInput } from "@/lib/bitacora-series";
 import { getPerfilActual } from "@/lib/perfil";
 import { createClient } from "@/lib/supabase/server";
 import { hoyIso } from "@/lib/turnos";
@@ -56,26 +57,18 @@ export async function marcarAsistencia(
   revalidatePath("/protected/turnos");
 }
 
+/** Spec 86: hasta 3 series, cada una con reps y peso. */
 export type GuardarEjercicioInput = {
-  series: string;
-  reps: string;
-  peso: string;
+  series: SerieInput[];
   notas: string;
 };
 
 export type GuardarEjercicioResult = { ok: true } | { ok: false; error: string };
 
-function numero(v: string): number | null {
-  const t = v.trim().replace(",", ".");
-  if (!t) return null;
-  const n = Number(t);
-  return Number.isFinite(n) ? n : null;
-}
-
 /** Spec 13: registra (o actualiza) un solo ejercicio de la sesión, para guardar fila
  * por fila a medida que el alumno entrena. Hay un registro por alumno + rutina +
- * fecha + ejercicio: guardar de nuevo la misma fila lo modifica. Series, reps y peso
- * son obligatorios; notas no. No se aceptan fechas posteriores a hoy. */
+ * fecha + ejercicio: guardar de nuevo la misma fila lo modifica. Cada serie
+ * ingresada exige reps y peso (Spec 86); notas no. No se aceptan fechas posteriores a hoy. */
 export async function guardarRegistroEjercicio(
   alumnoId: string,
   rutinaId: string,
@@ -90,18 +83,8 @@ export async function guardarRegistroEjercicio(
     return { ok: false, error: "No se puede registrar la bitácora de una fecha futura." };
   }
 
-  const series = numero(input.series);
-  const reps = numero(input.reps);
-  const peso = numero(input.peso);
-  if (series === null || reps === null || peso === null) {
-    return { ok: false, error: "Series, reps y peso son obligatorios." };
-  }
-  if (!Number.isInteger(series) || series < 1 || !Number.isInteger(reps) || reps < 1) {
-    return { ok: false, error: "Series y reps deben ser números enteros mayores a 0." };
-  }
-  if (peso < 0 || peso > 9999) {
-    return { ok: false, error: "El peso no es válido." };
-  }
+  const validado = validarSeries(input.series);
+  if (!validado.ok) return validado;
 
   const perfilData = await getPerfilActual();
   if (!perfilData) redirect("/auth/login");
@@ -119,9 +102,10 @@ export async function guardarRegistroEjercicio(
   }
 
   const valores = {
-    series_realizadas: series,
-    reps_realizadas: reps,
-    peso_kg: peso,
+    series_realizadas: validado.resumen.series,
+    reps_realizadas: validado.resumen.reps,
+    peso_kg: validado.resumen.peso,
+    detalle_series: validado.detalle,
     notas: input.notas.trim() || null,
   };
 

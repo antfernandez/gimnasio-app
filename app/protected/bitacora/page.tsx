@@ -1,5 +1,6 @@
 import { guardarRegistroEjercicio, marcarAsistencia } from "@/app/protected/bitacora/actions";
 import { RegistroSesionPanel } from "@/components/bitacora/registro-sesion-panel";
+import { seriesDesdeRegistro } from "@/lib/bitacora-series";
 import type { RegistroGuardado } from "@/components/bitacora/sesion-tabla";
 import { ExportMenu } from "@/components/export/export-menu";
 import { Button } from "@/components/ui/button";
@@ -50,7 +51,7 @@ export default async function BitacoraPage({
       supabase.from("rutinas").select("*").in("alumno_id", alumnoIds).eq("activa", true),
       supabase
         .from("registros_rutina")
-        .select("alumno_id, rutina_id, ejercicio_index, series_realizadas, reps_realizadas, peso_kg, notas")
+        .select("alumno_id, rutina_id, ejercicio_index, series_realizadas, reps_realizadas, peso_kg, detalle_series, notas")
         .in("alumno_id", alumnoIds)
         .eq("fecha", fecha)
         .order("created_at", { ascending: true }),
@@ -60,9 +61,7 @@ export default async function BitacoraPage({
       if (rutinaPorAlumno.get(reg.alumno_id)?.id !== reg.rutina_id) continue;
       const g = guardadosPorAlumno.get(reg.alumno_id) ?? {};
       g[reg.ejercicio_index] = {
-        series: String(reg.series_realizadas ?? ""),
-        reps: String(reg.reps_realizadas ?? ""),
-        peso: String(reg.peso_kg ?? ""),
+        series: seriesDesdeRegistro(reg),
         notas: reg.notas ?? "",
       };
       guardadosPorAlumno.set(reg.alumno_id, g);

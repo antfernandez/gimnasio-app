@@ -1,4 +1,5 @@
 import { guardarRegistroEjercicioPropio } from "@/app/portal/actions";
+import { seriesDesdeRegistro } from "@/lib/bitacora-series";
 import { SesionTabla, type RegistroGuardado } from "@/components/bitacora/sesion-tabla";
 import { RutinaCard } from "@/components/rutinas/rutina-card";
 import { Acordeon } from "@/components/ui/acordeon";
@@ -59,9 +60,7 @@ export default async function PortalBitacoraPage() {
   for (const reg of listaRegistros) {
     if (reg.fecha !== hoy || reg.rutina_id !== rutinaActiva?.id) continue;
     guardados[reg.ejercicio_index] = {
-      series: String(reg.series_realizadas ?? ""),
-      reps: String(reg.reps_realizadas ?? ""),
-      peso: String(reg.peso_kg ?? ""),
+      series: seriesDesdeRegistro(reg),
       notas: reg.notas ?? "",
     };
   }

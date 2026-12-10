@@ -8,6 +8,7 @@ import type {
 } from "@/app/protected/bitacora/actions";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { estadoSerie, seriesGuardables, seriesVacias, type SerieInput } from "@/lib/bitacora-series";
 import type { Rutina } from "@/lib/types";
 
 type Fila = GuardarEjercicioInput & {
@@ -39,31 +40,38 @@ export function SesionTabla({ rutina, guardar, guardados, fechaFutura }: Props) 
       const g = guardados[i];
       return g
         ? { ...g, guardado: true }
-        : {
-            series: String(ej.series ?? ""),
-            reps: String(ej.reps ?? ""),
-            peso: "",
-            notas: "",
-            guardado: false,
-          };
+        : { series: seriesVacias(), notas: "", guardado: false };
     }),
   );
   const [guardando, setGuardando] = useState<number | null>(null);
   const [, startTransition] = useTransition();
 
-  const actualizar = (i: number, campo: keyof GuardarEjercicioInput, v: string) => {
+  const actualizarNotas = (i: number, v: string) => {
+    setFilas((prev) =>
+      prev.map((f, idx) => (idx === i ? { ...f, notas: v, guardado: false, error: undefined } : f)),
+    );
+  };
+
+  const actualizarSerie = (i: number, n: number, campo: keyof SerieInput, v: string) => {
     setFilas((prev) =>
       prev.map((f, idx) =>
-        idx === i ? { ...f, [campo]: v, guardado: false, error: undefined } : f,
+        idx === i
+          ? {
+              ...f,
+              series: f.series.map((s, k) => (k === n ? { ...s, [campo]: v } : s)),
+              guardado: false,
+              error: undefined,
+            }
+          : f,
       ),
     );
   };
 
   const guardarFila = (i: number) => {
-    const { series, reps, peso, notas } = filas[i];
+    const { series, notas } = filas[i];
     setGuardando(i);
     startTransition(async () => {
-      const res = await guardar(i, { series, reps, peso, notas });
+      const res = await guardar(i, { series, notas });
       setFilas((prev) =>
         prev.map((f, idx) =>
           idx === i
@@ -90,8 +98,7 @@ export function SesionTabla({ rutina, guardar, guardados, fechaFutura }: Props) 
       <div className="flex flex-col gap-3">
         {rutina.contenido.map((ej, i) => {
           const fila = filas[i];
-          const incompleta =
-            fila.series.trim() === "" || fila.reps.trim() === "" || fila.peso.trim() === "";
+          const incompleta = !seriesGuardables(fila.series);
           return (
             <div key={i} className="rounded-[9px] border border-border p-3">
               <div className="mb-3">
@@ -101,44 +108,55 @@ export function SesionTabla({ rutina, guardar, guardados, fechaFutura }: Props) 
                 )}
               </div>
 
-              <div className="grid grid-cols-3 gap-2">
-                <label className="grid gap-1 text-xs text-muted-foreground">
-                  Series
-                  <Input
-                    inputMode="numeric"
-                    pattern="[0-9]*"
-                    className="h-11 w-full"
-                    value={fila.series}
-                    disabled={fechaFutura}
-                    onChange={(e) => actualizar(i, "series", e.target.value)}
-                    aria-label={`Series de ${ej.ejercicio}`}
-                  />
-                </label>
-                <label className="grid gap-1 text-xs text-muted-foreground">
-                  Reps
-                  <Input
-                    inputMode="numeric"
-                    pattern="[0-9]*"
-                    className="h-11 w-full"
-                    value={fila.reps}
-                    disabled={fechaFutura}
-                    onChange={(e) => actualizar(i, "reps", e.target.value)}
-                    aria-label={`Reps de ${ej.ejercicio}`}
-                  />
-                </label>
-                <label className="grid gap-1 text-xs text-muted-foreground">
-                  Peso (kg)
-                  <Input
-                    inputMode="decimal"
-                    className="h-11 w-full"
-                    value={fila.peso}
-                    placeholder={ej.peso ?? ""}
-                    disabled={fechaFutura}
-                    onChange={(e) => actualizar(i, "peso", e.target.value)}
-                    aria-label={`Peso de ${ej.ejercicio}`}
-                  />
-                </label>
+              {/* Spec 86: hasta 3 series; el número es fijo y reps + peso van juntos. */}
+              <div className="flex flex-col gap-2">
+                {fila.series.map((s, n) => {
+                  const parcial = estadoSerie(s) === "parcial";
+                  return (
+                    <div
+                      key={n}
+                      className="grid grid-cols-[4.5rem_1fr_1fr] items-end gap-2 sm:grid-cols-[6rem_1fr_1fr] sm:gap-3"
+                    >
+                      <div
+                        className="flex h-11 items-center rounded-[9px] bg-secondary/40 px-2 text-sm font-medium text-foreground"
+                        aria-label={`Serie ${n + 1}`}
+                      >
+                        Serie {n + 1}
+                      </div>
+                      <label className="grid gap-1 text-xs text-muted-foreground">
+                        Reps
+                        <Input
+                          inputMode="numeric"
+                          pattern="[0-9]*"
+                          className="h-11 w-full"
+                          value={s.reps}
+                          disabled={fechaFutura}
+                          aria-invalid={parcial && s.reps.trim() === ""}
+                          onChange={(e) => actualizarSerie(i, n, "reps", e.target.value)}
+                          aria-label={`Reps de la serie ${n + 1} de ${ej.ejercicio}`}
+                        />
+                      </label>
+                      <label className="grid gap-1 text-xs text-muted-foreground">
+                        Peso (kg)
+                        <Input
+                          inputMode="decimal"
+                          className="h-11 w-full"
+                          value={s.peso}
+                          disabled={fechaFutura}
+                          aria-invalid={parcial && s.peso.trim() === ""}
+                          onChange={(e) => actualizarSerie(i, n, "peso", e.target.value)}
+                          aria-label={`Peso de la serie ${n + 1} de ${ej.ejercicio}`}
+                        />
+                      </label>
+                    </div>
+                  );
+                })}
               </div>
+              {fila.series.some((s) => estadoSerie(s) === "parcial") && (
+                <p className="mt-1 text-xs text-destructive">
+                  Cada serie necesita repeticiones y peso.
+                </p>
+              )}
 
               <label className="mt-2 grid gap-1 text-xs text-muted-foreground">
                 Notas
@@ -147,7 +165,7 @@ export function SesionTabla({ rutina, guardar, guardados, fechaFutura }: Props) 
                   value={fila.notas}
                   placeholder="Opcional"
                   disabled={fechaFutura}
-                  onChange={(e) => actualizar(i, "notas", e.target.value)}
+                  onChange={(e) => actualizarNotas(i, e.target.value)}
                   aria-label={`Notas de ${ej.ejercicio}`}
                 />
               </label>

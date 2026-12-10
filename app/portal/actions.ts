@@ -6,6 +6,7 @@ import { redirect } from "next/navigation";
 import { getAlumnoActual } from "@/lib/alumno-portal";
 import { validarEmail, validarTelefono } from "@/lib/contacto";
 import { createClient } from "@/lib/supabase/server";
+import { validarSeries } from "@/lib/bitacora-series";
 import type { GuardarEjercicioInput, GuardarEjercicioResult } from "@/app/protected/bitacora/actions";
 import { hoyIso } from "@/lib/turnos";
 import type { Rutina } from "@/lib/types";
@@ -42,13 +43,6 @@ export async function updateContactoAlumno(
   return { ok: true };
 }
 
-function numeroPropio(v: string): number | null {
-  const t = v.trim().replace(",", ".");
-  if (!t) return null;
-  const n = Number(t);
-  return Number.isFinite(n) ? n : null;
-}
-
 /** Spec 33: el alumno guarda un solo ejercicio de la sesión de hoy (fila por fila).
  * La fecha se fuerza a hoy; un registro por rutina + ejercicio + día. Respeta
  * `puede_registrar_bitacora`; el tope semanal lo valida el trigger de la migración 0025. */
@@ -57,18 +51,8 @@ export async function guardarRegistroEjercicioPropio(
   ejercicioIndex: number,
   input: GuardarEjercicioInput,
 ): Promise<GuardarEjercicioResult> {
-  const series = numeroPropio(input.series);
-  const reps = numeroPropio(input.reps);
-  const peso = numeroPropio(input.peso);
-  if (series === null || reps === null || peso === null) {
-    return { ok: false, error: "Series, reps y peso son obligatorios." };
-  }
-  if (!Number.isInteger(series) || series < 1 || !Number.isInteger(reps) || reps < 1) {
-    return { ok: false, error: "Series y reps deben ser números enteros mayores a 0." };
-  }
-  if (peso < 0 || peso > 9999) {
-    return { ok: false, error: "El peso no es válido." };
-  }
+  const validado = validarSeries(input.series);
+  if (!validado.ok) return validado;
 
   const alumno = await getAlumnoActual();
   if (!alumno) redirect("/auth/login");
@@ -90,9 +74,10 @@ export async function guardarRegistroEjercicioPropio(
 
   const fecha = hoyIso();
   const valores = {
-    series_realizadas: series,
-    reps_realizadas: reps,
-    peso_kg: peso,
+    series_realizadas: validado.resumen.series,
+    reps_realizadas: validado.resumen.reps,
+    peso_kg: validado.resumen.peso,
+    detalle_series: validado.detalle,
     notas: input.notas.trim() || null,
   };
 
