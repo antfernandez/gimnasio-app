@@ -32,6 +32,8 @@ export function PagoSuscripcionForm({
   inicioPeriodo,
   mercadoPagoPrueba = false,
   sinDescripcion = false,
+  recargoMpPct = 0,
+  soloTransferencia = false,
 }: {
   accion: Accion;
   precioNeto: number;
@@ -48,6 +50,10 @@ export function PagoSuscripcionForm({
   mercadoPagoPrueba?: boolean;
   /** Oculta el texto explicativo sobre los métodos de pago. */
   sinDescripcion?: boolean;
+  /** % de recargo por comisión de MP (spec 84). Solo informativo: el servidor recalcula. */
+  recargoMpPct?: number;
+  /** Spec 87: oculta por completo Mercado Pago (pestaña, textos y modo de prueba). */
+  soloTransferencia?: boolean;
 }) {
   const [state, action, pending] = useActionState(accion, initialState);
   const [metodo, setMetodo] = useState<Metodo>("transferencia");
@@ -56,6 +62,7 @@ export function PagoSuscripcionForm({
 
   const totalPara = (m: number) => (conIva ? calcularMontoSuscripcion(precioNeto, m, ivaPct) : precioNeto * m);
   const total = totalPara(meses);
+  const recargo = recargoMpPct > 0 ? Math.round((total * recargoMpPct) / 100) : 0;
 
   const filas = cuenta
     ? [
@@ -117,6 +124,7 @@ export function PagoSuscripcionForm({
     <form action={action} className="flex flex-col gap-5">
       <input type="hidden" name="metodo" value={metodo} />
 
+      {!soloTransferencia && (
       <div className="grid grid-cols-2 gap-2">
         {pestana("transferencia", "Transferencia", <Banknote className="size-4" />)}
         {pestana(
@@ -130,8 +138,9 @@ export function PagoSuscripcionForm({
           !mercadoPagoDisponible && !mercadoPagoPrueba,
         )}
       </div>
+      )}
 
-      {!sinDescripcion && (
+      {!sinDescripcion && !soloTransferencia && (
         <p className="text-sm font-medium">
           Pago automático e inmediato con Mercado Pago, o por transferencia bancaria subiendo
           comprobante.
@@ -224,7 +233,12 @@ export function PagoSuscripcionForm({
           <div className="text-left">{selectorMeses}</div>
           <div className="rounded-[9px] bg-secondary py-5">
             <div className="text-sm text-muted-foreground">Total a pagar:</div>
-            <div className="text-3xl font-bold text-primary">{formatMonto(total)}</div>
+            <div className="text-3xl font-bold text-primary">{formatMonto(total + recargo)}</div>
+            {recargo > 0 && (
+              <div className="mt-1 text-xs text-muted-foreground">
+                Plan {formatMonto(total)} + recargo por comisión de Mercado Pago {formatMonto(recargo)}
+              </div>
+            )}
             {conIva && <div className="text-xs text-muted-foreground">IVA incluido</div>}
           </div>
           <Button size="sm" type="submit" disabled={pending}>

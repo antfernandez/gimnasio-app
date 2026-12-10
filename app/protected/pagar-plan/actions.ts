@@ -20,6 +20,10 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 import { hoyIso } from "@/lib/turnos";
 
+/** Spec 87: el cobro por Mercado Pago de la suscripción está deshabilitado; solo se acepta
+ * transferencia. El código de MP se conserva para poder reactivarlo cambiando esta bandera. */
+const MP_SUSCRIPCION_HABILITADO: boolean = false;
+
 // Flujo B (Spec 23): la dueña paga la suscripción al sistema. MP va a la cuenta de
 // Antonio Fernandez; la transferencia la valida el superadmin.
 export async function iniciarPagoSuscripcion(
@@ -30,6 +34,9 @@ export async function iniciarPagoSuscripcion(
   const meses = Number(formData.get("meses"));
   if (metodo !== "mercado_pago" && metodo !== "transferencia") {
     return { error: "Selecciona un método de pago." };
+  }
+  if (metodo === "mercado_pago" && !MP_SUSCRIPCION_HABILITADO) {
+    return { error: "El pago es solo por transferencia." };
   }
   if (!esMesesValido(meses)) return { error: "Selecciona la cantidad de meses." };
 

@@ -17,7 +17,6 @@ import {
 } from "@/components/ui/table";
 import { formatFecha, formatMonto } from "@/lib/format";
 import { leerPagina, rangoPagina } from "@/lib/paginacion";
-import { mpModoPrueba, tokenAntonio } from "@/lib/mercadopago";
 import { ESTADO_SOLICITUD_LABEL, filtroSinMpAbandonado, inicioPeriodoSuscripcion } from "@/lib/pagar-plan";
 import { planSistemaPorId, planesSistemaVigentes } from "@/lib/planes-sistema";
 import { getPerfilActual } from "@/lib/perfil";
@@ -126,15 +125,6 @@ export default async function SuscripcionPage({
         <h2 className="text-2xl">Suscripción al sistema</h2>
       </div>
 
-      {mpModoPrueba() && (
-        <div
-          role="status"
-          className="rounded-md border border-amber-500/50 bg-amber-500/10 px-4 py-3 text-sm text-amber-900 dark:text-amber-200"
-        >
-          Pagos simulados: no se cobra dinero real.
-        </div>
-      )}
-
       {enviado && (
         <Card>
           <CardContent className="py-4 text-sm">
@@ -188,11 +178,11 @@ export default async function SuscripcionPage({
           accion={iniciarPagoSuscripcion}
           precioNeto={plan.precioNeto}
           ivaPct={plan.ivaPct}
-          mercadoPagoDisponible={!!tokenAntonio()}
+          mercadoPagoDisponible={false}
+          soloTransferencia
           cuenta={(cuenta as CuentaTransferencia | null) ?? null}
           hoy={hoyIso()}
           inicioPeriodo={inicioPeriodoSuscripcion(vence, hoyIso())}
-          mercadoPagoPrueba={mpModoPrueba()}
           sinDescripcion
         />
       ) : (
@@ -224,7 +214,6 @@ export default async function SuscripcionPage({
                 <TableHead>Fecha</TableHead>
                 <TableHead>Meses</TableHead>
                 <TableHead>Monto</TableHead>
-                <TableHead>Método</TableHead>
                 <TableHead>Estado</TableHead>
               </TableRow>
             </TableHeader>
@@ -234,7 +223,6 @@ export default async function SuscripcionPage({
                   <TableCell>{formatFecha(s.created_at.slice(0, 10))}</TableCell>
                   <TableCell>{s.meses}</TableCell>
                   <TableCell>{formatMonto(Number(s.monto))}</TableCell>
-                  <TableCell>{s.metodo === "mercado_pago" ? "Mercado Pago" : "Transferencia"}</TableCell>
                   <TableCell>
                     <Badge variant={VARIANTE[s.estado]}>{ESTADO_SOLICITUD_LABEL[s.estado]}</Badge>
                     {s.estado === "rechazado" && s.motivo_rechazo && (
