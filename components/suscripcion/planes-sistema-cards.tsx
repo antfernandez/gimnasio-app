@@ -57,9 +57,7 @@ export function PlanesSistemaCards({
             {funciones.map((f) => (
               <li key={f.titulo} className="flex gap-2 text-sm">
                 <Check className="mt-0.5 size-4 shrink-0 text-primary" />
-                <span>
-                  <strong>{f.titulo}</strong> — {f.detalle}
-                </span>
+                <span>{f.titulo}</span>
               </li>
             ))}
           </ul>
