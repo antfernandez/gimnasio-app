@@ -40,7 +40,9 @@ export function agruparSesiones(registros: RegistroRutina[], rutinas: Rutina[]):
     const s = mapa.get(clave) ?? {
       clave,
       fecha: reg.fecha,
-      rutinaNombre: nombrePorRutina.get(reg.rutina_id) ?? "Rutina",
+      rutinaNombre:
+        (nombrePorRutina.get(reg.rutina_id) ?? "Rutina") +
+        (reg.numero_dia != null ? ` · Día ${reg.numero_dia}` : ""),
       notas: "",
       registros: [],
     };
@@ -62,7 +64,9 @@ export function agruparSesiones(registros: RegistroRutina[], rutinas: Rutina[]):
 /** Cruza lo que contenía la rutina con lo registrado en la sesión. */
 export function detalleSesion(sesion: SesionProgreso, rutina: Rutina | undefined): DetalleSesion {
   const porIndice = new Map(sesion.registros.map((r) => [r.ejercicio_index, r]));
-  const filas: DetalleSesion["filas"] = (rutina?.contenido ?? []).map((ej, i) => {
+  // Spec 90: con día de entrenamiento, lo planificado ya viene en cada registro.
+  const contenidoBase = sesion.registros[0]?.numero_dia != null ? [] : (rutina?.contenido ?? []);
+  const filas: DetalleSesion["filas"] = contenidoBase.map((ej, i) => {
     const reg = porIndice.get(i);
     porIndice.delete(i);
     return {

@@ -7,7 +7,8 @@ import { validarSeries, type SerieInput } from "@/lib/bitacora-series";
 import { getPerfilActual } from "@/lib/perfil";
 import { createClient } from "@/lib/supabase/server";
 import { hoyIso } from "@/lib/turnos";
-import type { Asistencia, Rutina } from "@/lib/types";
+import { asegurarRutinaActiva, ejerciciosDelDia, errorSiFechaTieneOtroDia } from "@/lib/rutina-dias";
+import type { Asistencia } from "@/lib/types";
 
 /** Asistencia de una reserva (Spec 16; Bitácora y Turnos usan esta misma acción):
  * - "presente": la clase queda realizada y se descuenta del paquete.
@@ -66,13 +67,15 @@ export type GuardarEjercicioInput = {
 export type GuardarEjercicioResult = { ok: true } | { ok: false; error: string };
 
 /** Spec 13: registra (o actualiza) un solo ejercicio de la sesión, para guardar fila
- * por fila a medida que el alumno entrena. Hay un registro por alumno + rutina +
- * fecha + ejercicio: guardar de nuevo la misma fila lo modifica. Cada serie
- * ingresada exige reps y peso (Spec 86); notas no. No se aceptan fechas posteriores a hoy. */
+ * por fila a medida que el alumno entrena. Hay un registro por alumno + fecha +
+ * ejercicio del día: guardar de nuevo la misma fila lo modifica. Cada serie
+ * ingresada exige reps y peso (Spec 86); notas no. No se aceptan fechas posteriores a hoy.
+ * Spec 90: el registro queda con la fecha de la clase y el número de día (Día 1..N);
+ * guardarlo marca además la asistencia de esa fecha (trigger de la migración 0049). */
 export async function guardarRegistroEjercicio(
   alumnoId: string,
-  rutinaId: string,
   fecha: string,
+  numeroDia: number,
   ejercicioIndex: number,
   input: GuardarEjercicioInput,
 ): Promise<GuardarEjercicioResult> {
@@ -90,16 +93,23 @@ export async function guardarRegistroEjercicio(
   if (!perfilData) redirect("/auth/login");
 
   const supabase = await createClient();
-  const { data: rutina } = await supabase
-    .from("rutinas")
-    .select("*")
-    .eq("id", rutinaId)
-    .eq("alumno_id", alumnoId)
-    .maybeSingle();
-  const ej = (rutina as Rutina | null)?.contenido[ejercicioIndex];
-  if (!rutina || !ej) {
+  const dia = await ejerciciosDelDia(supabase, alumnoId, numeroDia);
+  if (!dia.ok) return dia;
+  const ej = dia.ejercicios[ejercicioIndex];
+  if (!ej) {
     return { ok: false, error: "No se encontró el ejercicio de la rutina." };
   }
+
+  const otroDia = await errorSiFechaTieneOtroDia(supabase, alumnoId, fecha, numeroDia);
+  if (otroDia) return { ok: false, error: otroDia };
+
+  const rutinaId = await asegurarRutinaActiva(
+    supabase,
+    alumnoId,
+    perfilData.perfil.gimnasio_id,
+    perfilData.perfil.id,
+  );
+  if (!rutinaId) return { ok: false, error: "No se pudo preparar la rutina del alumno." };
 
   const valores = {
     series_realizadas: validado.resumen.series,
@@ -113,7 +123,6 @@ export async function guardarRegistroEjercicio(
     .from("registros_rutina")
     .select("id")
     .eq("alumno_id", alumnoId)
-    .eq("rutina_id", rutinaId)
     .eq("fecha", fecha)
     .eq("ejercicio_index", ejercicioIndex)
     .limit(1)
@@ -125,6 +134,7 @@ export async function guardarRegistroEjercicio(
         gimnasio_id: perfilData.perfil.gimnasio_id,
         alumno_id: alumnoId,
         rutina_id: rutinaId,
+        numero_dia: numeroDia,
         fecha,
         registrado_por: perfilData.perfil.id,
         origen: "dueño",
@@ -144,5 +154,66 @@ export async function guardarRegistroEjercicio(
   }
 
   revalidatePath("/protected/bitacora");
+  return { ok: true };
+}
+
+/** Spec 90: marca la asistencia de un alumno a una fecha sin registrar ejercicios. */
+export async function marcarAsistenciaDia(
+  alumnoId: string,
+  fecha: string,
+  numeroDia: number,
+): Promise<GuardarEjercicioResult> {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(fecha) || fecha > hoyIso()) {
+    return { ok: false, error: "Elige una fecha válida (no futura)." };
+  }
+  const perfilData = await getPerfilActual();
+  if (!perfilData) redirect("/auth/login");
+
+  const supabase = await createClient();
+  const { error } = await supabase.from("asistencias").upsert(
+    {
+      gimnasio_id: perfilData.perfil.gimnasio_id,
+      alumno_id: alumnoId,
+      fecha,
+      numero_dia: numeroDia,
+      origen: "manual",
+      registrado_por: perfilData.perfil.id,
+    },
+    { onConflict: "alumno_id,fecha", ignoreDuplicates: true },
+  );
+  if (error) return { ok: false, error: "No se pudo marcar la asistencia." };
+
+  revalidatePath("/protected/bitacora");
+  revalidatePath(`/protected/alumnos/${alumnoId}`);
+  return { ok: true };
+}
+
+/** Spec 90: quita una asistencia marcada por error; solo si esa fecha no tiene ejercicios. */
+export async function quitarAsistenciaDia(
+  alumnoId: string,
+  fecha: string,
+): Promise<GuardarEjercicioResult> {
+  const perfilData = await getPerfilActual();
+  if (!perfilData) redirect("/auth/login");
+
+  const supabase = await createClient();
+  const { count } = await supabase
+    .from("registros_rutina")
+    .select("id", { count: "exact", head: true })
+    .eq("alumno_id", alumnoId)
+    .eq("fecha", fecha);
+  if (count) {
+    return { ok: false, error: "Esa fecha tiene ejercicios registrados; la asistencia no se puede quitar." };
+  }
+
+  const { error } = await supabase
+    .from("asistencias")
+    .delete()
+    .eq("alumno_id", alumnoId)
+    .eq("fecha", fecha);
+  if (error) return { ok: false, error: "No se pudo quitar la asistencia." };
+
+  revalidatePath("/protected/bitacora");
+  revalidatePath(`/protected/alumnos/${alumnoId}`);
   return { ok: true };
 }

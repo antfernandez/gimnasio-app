@@ -9,7 +9,7 @@ import type {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { estadoSerie, seriesGuardables, seriesVacias, type SerieInput } from "@/lib/bitacora-series";
-import type { Rutina } from "@/lib/types";
+import type { EjercicioRutina } from "@/lib/types";
 
 type Fila = GuardarEjercicioInput & {
   guardado: boolean;
@@ -20,7 +20,7 @@ type Fila = GuardarEjercicioInput & {
 export type RegistroGuardado = GuardarEjercicioInput;
 
 type Props = {
-  rutina: Rutina;
+  rutina: { contenido: EjercicioRutina[] };
   /** Guarda un ejercicio; ya viene con alumno, rutina y fecha aplicados. */
   guardar: (
     ejercicioIndex: number,

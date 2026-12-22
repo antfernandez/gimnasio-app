@@ -7,7 +7,7 @@ import {
   createAvance,
   updateAlumno,
 } from "@/app/protected/alumnos/actions";
-import { personalizarRutinaAlumno } from "@/app/protected/rutinas/actions";
+import { cargarDiaRutina, guardarDiaRutina } from "@/app/protected/rutinas/actions";
 import { AlumnoForm } from "@/components/alumnos/alumno-form";
 import { MembresiaForm } from "@/components/alumnos/membresia-form";
 import { ProgresoPdfSelector } from "@/components/alumnos/progreso-pdf-selector";
@@ -18,7 +18,7 @@ import { ProgresoRutina } from "@/components/bitacora/progreso-rutina";
 import { SesionDetalleDialog } from "@/components/bitacora/sesion-detalle-dialog";
 import { BarChart } from "@/components/charts/bar-chart";
 import { PersonalizarRutinaForm } from "@/components/rutinas/personalizar-rutina-form";
-import { RutinaCard } from "@/components/rutinas/rutina-card";
+import { CargarDiaForm } from "@/components/rutinas/cargar-dia-form";
 import { Acordeon } from "@/components/ui/acordeon";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -46,6 +46,7 @@ import type {
   Plan,
   RegistroRutina,
   Rutina,
+  RutinaDia,
   RutinaPlantilla,
 } from "@/lib/types";
 
@@ -188,7 +189,6 @@ export default async function FichaAlumnoPage({
           gimnasioId={gimnasioId}
           estadoCobranza={estadoCobranza}
           planes={listaPlanes}
-          rutinaActiva={rutinaActiva}
           ok={ok === "1"}
           ajuste={ajuste === "1"}
         />
@@ -216,7 +216,6 @@ async function MembresiaVista({
   gimnasioId,
   estadoCobranza,
   planes,
-  rutinaActiva,
   ok,
   ajuste,
 }: {
@@ -225,12 +224,11 @@ async function MembresiaVista({
   gimnasioId: string;
   estadoCobranza: EstadoCobranzaAlumno | null;
   planes: Plan[];
-  rutinaActiva: Rutina | undefined;
   ok: boolean;
   ajuste: boolean;
 }) {
   const supabase = await createClient();
-  const [{ data: catalogo }, zonas, ejercicios, { count: asignacionesNutricion }] = await Promise.all([
+  const [{ data: catalogo }, zonas, ejercicios, { count: asignacionesNutricion }, { data: diasData }] = await Promise.all([
     supabase
       .from("rutina_plantillas")
       .select("*")
@@ -243,7 +241,14 @@ async function MembresiaVista({
       .select("id", { count: "exact", head: true })
       .eq("alumno_id", a.id)
       .eq("estado", "activo"),
+    supabase
+      .from("rutina_dias")
+      .select("*")
+      .eq("alumno_id", a.id)
+      .order("numero_dia", { ascending: true }),
   ]);
+  const dias = (diasData ?? []) as RutinaDia[];
+  const planActual = planes.find((p) => p.id === a.plan_id);
   const rutinasCatalogo = (catalogo ?? []) as RutinaPlantilla[];
 
   const vencimiento = estadoCobranza?.vencimiento_actual ?? null;
@@ -260,58 +265,24 @@ async function MembresiaVista({
         <MembresiaForm
           action={actualizarMembresia.bind(null, a.id)}
           planes={planesOpcion}
-          rutinas={rutinasCatalogo
-            .filter((r) => r.activa !== false || r.id === rutinaActiva?.plantilla_id)
-            .map((r) => ({ id: r.id, nombre: r.nombre }))}
           planActualId={a.plan_id}
-          rutinaActualId={rutinaActiva?.plantilla_id ?? null}
-          tieneRutina={!!rutinaActiva}
           cicloEnCurso={cicloEnCurso}
-          fechaAsignacion={rutinaActiva?.fecha_asignacion ?? hoy}
           medicionCorporal={a.medicion_corporal_habilitada}
           planNutricional={a.plan_nutricional_habilitado}
           tieneAsignacionNutricional={!!asignacionesNutricion}
         />
 
-        {rutinaActiva && (
-          <>
-            {ajuste && <div className="mt-4"><Aviso>Ajustes de la rutina guardados.</Aviso></div>}
-            <Acordeon
-              className="mt-5"
-              titulo={
-                <div>
-                  <div className="text-xs uppercase tracking-wide text-muted-foreground">
-                    Rutina asignada
-                  </div>
-                  <div className="text-base font-semibold text-foreground">{rutinaActiva.nombre}</div>
-                </div>
-              }
-            >
-              <RutinaCard rutina={rutinaActiva} />
-            </Acordeon>
-            <Acordeon
-              className="mt-5"
-              titulo={
-                <div>
-                  <div className="text-xs uppercase tracking-wide text-muted-foreground">
-                    Ajustes personalizados
-                  </div>
-                  <div className="text-sm text-muted-foreground">
-                    Cambia ejercicios o cargas solo para este alumno.
-                  </div>
-                </div>
-              }
-            >
-              <PersonalizarRutinaForm
-                key={rutinaActiva.id}
-                action={personalizarRutinaAlumno.bind(null, a.id, rutinaActiva.id)}
-                contenido={rutinaActiva.contenido}
-                zonas={zonas}
-                ejercicios={ejercicios}
-              />
-            </Acordeon>
-          </>
-        )}
+        <DiasEntrenamiento
+          alumnoId={a.id}
+          diasPlan={planActual?.dias_por_semana ?? null}
+          dias={dias}
+          plantillas={rutinasCatalogo
+            .filter((r) => r.activa !== false)
+            .map((r) => ({ id: r.id, nombre: r.nombre }))}
+          zonas={zonas}
+          ejercicios={ejercicios}
+          ajuste={ajuste}
+        />
       </Seccion>
     </>
   );
@@ -337,7 +308,13 @@ async function ProgresoVista({
   mesFiltro?: string;
 }) {
   const supabase = await createClient();
-  const [{ data: registros }, { data: avances }] = await Promise.all([
+  const [{ data: asistenciasData }, { data: registros }, { data: avances }] = await Promise.all([
+    supabase
+      .from("asistencias")
+      .select("fecha, numero_dia, origen")
+      .eq("alumno_id", a.id)
+      .order("fecha", { ascending: false })
+      .limit(60),
     supabase
       .from("registros_rutina")
       .select("*")
@@ -391,6 +368,29 @@ async function ProgresoVista({
 
       {tabActiva === "ejercicios" && (
       <>
+      <Seccion titulo="Asistencias">
+        {(asistenciasData ?? []).length === 0 ? (
+          <p className="text-sm text-muted-foreground">Aún no hay asistencias registradas.</p>
+        ) : (
+          <>
+            <p className="mb-3 text-sm text-muted-foreground">
+              {asistenciasData?.length} clase{asistenciasData?.length === 1 ? "" : "s"} registrada
+              {asistenciasData?.length === 1 ? "" : "s"} (últimas 60).
+            </p>
+            <div className="flex flex-wrap gap-2">
+              {(asistenciasData ?? []).map((x) => (
+                <span
+                  key={x.fecha}
+                  className="rounded-full border border-border px-3 py-1 text-xs text-foreground"
+                >
+                  {formatFecha(x.fecha)}
+                  {x.numero_dia ? ` · Día ${x.numero_dia}` : ""}
+                </span>
+              ))}
+            </div>
+          </>
+        )}
+      </Seccion>
       <Seccion titulo="Progreso">
         <div className="mb-6">
           <ProgresoPdfSelector
@@ -506,5 +506,90 @@ async function ProgresoVista({
       </Seccion>
       )}
     </>
+  );
+}
+
+/** Spec 90: un bloque por día de entrenamiento (Día 1..N según el plan contratado).
+ * Los días sobrantes de un plan anterior no se muestran pero tampoco se borran. */
+function DiasEntrenamiento({
+  alumnoId,
+  diasPlan,
+  dias,
+  plantillas,
+  zonas,
+  ejercicios,
+  ajuste,
+}: {
+  alumnoId: string;
+  diasPlan: number | null;
+  dias: RutinaDia[];
+  plantillas: { id: string; nombre: string }[];
+  zonas: Awaited<ReturnType<typeof fetchZonas>>;
+  ejercicios: Awaited<ReturnType<typeof fetchEjercicios>>;
+  ajuste: boolean;
+}) {
+  if (!diasPlan) {
+    return (
+      <p className="mt-5 text-sm text-muted-foreground">
+        Asigna un plan para configurar la rutina de cada día de entrenamiento.
+      </p>
+    );
+  }
+  const porNumero = new Map(dias.map((d) => [d.numero_dia, d]));
+  const numeros = Array.from({ length: diasPlan }, (_, i) => i + 1);
+
+  return (
+    <div className="mt-6 flex flex-col gap-3">
+      <div>
+        <h3 className="text-lg">Rutina por día</h3>
+        <p className="text-sm text-muted-foreground">
+          Su plan incluye {diasPlan} día{diasPlan > 1 ? "s" : ""} por semana. Cada día puede tener
+          una rutina y ejercicios distintos, o repetir los de otro día.
+        </p>
+      </div>
+      {ajuste && <Aviso>Rutina del día guardada.</Aviso>}
+      {numeros.map((n) => {
+        const dia = porNumero.get(n);
+        const cantidad = dia?.contenido.length ?? 0;
+        return (
+          <div key={n} className="rounded-[9px] border border-border p-4">
+            <Acordeon
+              defaultOpen={false}
+              titulo={
+                <div>
+                  <div className="text-xs uppercase tracking-wide text-muted-foreground">Día {n}</div>
+                  <div className="text-base font-semibold text-foreground">
+                    {cantidad > 0 ? dia?.nombre : "Sin rutina asignada"}
+                    {cantidad > 0 && (
+                      <span className="ml-2 text-sm font-normal text-muted-foreground">
+                        {cantidad} ejercicio{cantidad > 1 ? "s" : ""}
+                      </span>
+                    )}
+                  </div>
+                </div>
+              }
+            >
+              <div className="flex flex-col gap-5">
+                <CargarDiaForm
+                  action={cargarDiaRutina.bind(null, alumnoId, n)}
+                  numeroDia={n}
+                  plantillas={plantillas}
+                  diasCopiables={dias
+                    .filter((d) => d.numero_dia !== n && d.numero_dia <= diasPlan && d.contenido.length > 0)
+                    .map((d) => ({ numero: d.numero_dia, nombre: d.nombre }))}
+                />
+                <PersonalizarRutinaForm
+                  key={`${n}-${dia?.updated_at ?? "nuevo"}`}
+                  action={guardarDiaRutina.bind(null, alumnoId, n)}
+                  contenido={dia?.contenido ?? []}
+                  zonas={zonas}
+                  ejercicios={ejercicios}
+                />
+              </div>
+            </Acordeon>
+          </div>
+        );
+      })}
+    </div>
   );
 }

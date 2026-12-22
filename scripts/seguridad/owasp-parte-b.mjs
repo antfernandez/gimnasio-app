@@ -98,7 +98,7 @@ async function main() {
 
   // ---------------- A01 ----------------
   // 1/2. IDOR + RLS por tabla
-  const tablas = ["alumnos", "pagos", "rutinas", "avances", "planes", "paquetes", "reservas", "horarios_disponibles", "registros_rutina",
+  const tablas = ["alumnos", "pagos", "rutinas", "avances", "planes", "paquetes", "reservas", "horarios_disponibles", "registros_rutina", "rutina_dias", "asistencias",
     "sitios", "sitio_versiones", "cargas_alumnos", "solicitudes_pago", "solicitudes_cambio_plan", "solicitudes_cambio_plan_sistema",
     "cuentas_transferencia", "planes_nutricionales", "asignaciones_nutricionales", "recetas", "plan_nutricional_recetas", "rutina_plantillas", "gimnasios", "perfiles"];
   for (const [quien, u, gid] of [["dueño A", uA, gA.id], ["alumno C", uC, gA.id]]) {

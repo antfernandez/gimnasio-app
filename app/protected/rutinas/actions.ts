@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 
 import { getPerfilActual } from "@/lib/perfil";
+import { asegurarRutinaActiva, diasDelPlan } from "@/lib/rutina-dias";
 import { createClient } from "@/lib/supabase/server";
 import type { CategoriaRutinaPlantilla, EjercicioRutina } from "@/lib/types";
 
@@ -270,6 +271,146 @@ export async function personalizarRutinaAlumno(
   }
 
   revalidatePath(`/protected/alumnos/${alumnoId}`);
+  redirect(`/protected/alumnos/${alumnoId}?vista=membresia&ajuste=1`);
+}
+
+/** Spec 90: valida que el alumno tenga plan y que `numeroDia` esté dentro de lo contratado. */
+async function validarDia(
+  supabase: Awaited<ReturnType<typeof createClient>>,
+  alumnoId: string,
+  numeroDia: number,
+): Promise<string | null> {
+  const dias = await diasDelPlan(supabase, alumnoId);
+  if (!dias) return "El alumno no tiene un plan asignado.";
+  if (!Number.isInteger(numeroDia) || numeroDia < 1 || numeroDia > dias) {
+    return `El plan del alumno incluye ${dias} día(s) por semana.`;
+  }
+  return null;
+}
+
+/** Spec 90: guarda los ejercicios de un día (Día N) del alumno. Los nombres salen del
+ * catálogo, igual que en las plantillas. Un día puede quedar sin ejercicios. */
+export async function guardarDiaRutina(
+  alumnoId: string,
+  numeroDia: number,
+  _prevState: RutinaFormState,
+  formData: FormData,
+): Promise<RutinaFormState> {
+  const perfilData = await getPerfilActual();
+  if (!perfilData) redirect("/auth/login");
+  const gimnasioId = perfilData.perfil.gimnasio_id;
+
+  const supabase = await createClient();
+  const errorDia = await validarDia(supabase, alumnoId, numeroDia);
+  if (errorDia) return { error: errorDia };
+
+  const { data: actual } = await supabase
+    .from("rutina_dias")
+    .select("contenido, nombre, plantilla_id")
+    .eq("alumno_id", alumnoId)
+    .eq("numero_dia", numeroDia)
+    .maybeSingle();
+
+  const filas = readFilas(formData);
+  let contenido: EjercicioRutina[] = [];
+  if (filas.length > 0) {
+    const resuelto = await resolverEjercicios(
+      filas,
+      gimnasioId,
+      (actual?.contenido as EjercicioRutina[] | undefined) ?? [],
+    );
+    if ("error" in resuelto) return resuelto;
+    contenido = resuelto.contenido;
+  }
+
+  const { error } = await supabase.from("rutina_dias").upsert(
+    {
+      gimnasio_id: gimnasioId,
+      alumno_id: alumnoId,
+      numero_dia: numeroDia,
+      plantilla_id: actual?.plantilla_id ?? null,
+      nombre: actual?.nombre ?? `Día ${numeroDia}`,
+      contenido,
+    },
+    { onConflict: "alumno_id,numero_dia" },
+  );
+  if (error) return { error: "No se pudo guardar el día. Intenta de nuevo." };
+
+  await asegurarRutinaActiva(supabase, alumnoId, gimnasioId, perfilData.perfil.id);
+
+  revalidatePath(`/protected/alumnos/${alumnoId}`);
+  revalidatePath("/protected/bitacora");
+  redirect(`/protected/alumnos/${alumnoId}?vista=membresia&ajuste=1`);
+}
+
+/** Spec 90: carga un día desde una rutina del catálogo ("plantilla:<id>"), copiando el
+ * contenido de otro día del mismo alumno ("dia:<n>") o vaciándolo ("vacio"). Cada día
+ * queda independiente: es una copia, no un vínculo. */
+export async function cargarDiaRutina(
+  alumnoId: string,
+  numeroDia: number,
+  _prevState: RutinaFormState,
+  formData: FormData,
+): Promise<RutinaFormState> {
+  const origen = String(formData.get("origen") ?? "");
+  const perfilData = await getPerfilActual();
+  if (!perfilData) redirect("/auth/login");
+  const gimnasioId = perfilData.perfil.gimnasio_id;
+
+  const supabase = await createClient();
+  const errorDia = await validarDia(supabase, alumnoId, numeroDia);
+  if (errorDia) return { error: errorDia };
+
+  let plantillaId: string | null = null;
+  let nombre = `Día ${numeroDia}`;
+  let contenido: EjercicioRutina[] = [];
+
+  if (origen.startsWith("plantilla:")) {
+    const { data: plantilla } = await supabase
+      .from("rutina_plantillas")
+      .select("id, nombre, contenido, activa")
+      .eq("id", origen.slice(10))
+      .eq("gimnasio_id", gimnasioId)
+      .maybeSingle();
+    if (!plantilla || plantilla.activa === false) {
+      return { error: "La rutina seleccionada no está disponible." };
+    }
+    plantillaId = plantilla.id;
+    nombre = plantilla.nombre;
+    contenido = plantilla.contenido as EjercicioRutina[];
+  } else if (origen.startsWith("dia:")) {
+    const otro = Number(origen.slice(4));
+    const { data: fuente } = await supabase
+      .from("rutina_dias")
+      .select("plantilla_id, nombre, contenido")
+      .eq("alumno_id", alumnoId)
+      .eq("numero_dia", otro)
+      .maybeSingle();
+    if (!fuente) return { error: `El Día ${otro} no tiene contenido para copiar.` };
+    plantillaId = fuente.plantilla_id;
+    nombre = fuente.nombre;
+    contenido = fuente.contenido as EjercicioRutina[];
+  } else if (origen !== "vacio") {
+    return { error: "Elige de dónde cargar el día." };
+  }
+
+  const { error } = await supabase.from("rutina_dias").upsert(
+    {
+      gimnasio_id: gimnasioId,
+      alumno_id: alumnoId,
+      numero_dia: numeroDia,
+      plantilla_id: plantillaId,
+      nombre,
+      contenido,
+    },
+    { onConflict: "alumno_id,numero_dia" },
+  );
+  if (error) return { error: "No se pudo cargar el día. Intenta de nuevo." };
+
+  await asegurarRutinaActiva(supabase, alumnoId, gimnasioId, perfilData.perfil.id);
+
+  revalidatePath(`/protected/alumnos/${alumnoId}`);
+  revalidatePath("/protected/bitacora");
   redirect(`/protected/alumnos/${alumnoId}?vista=membresia&ajuste=1`);
 }
 

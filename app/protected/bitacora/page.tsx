@@ -1,4 +1,9 @@
-import { guardarRegistroEjercicio, marcarAsistencia } from "@/app/protected/bitacora/actions";
+import {
+  guardarRegistroEjercicio,
+  marcarAsistencia,
+  marcarAsistenciaDia,
+  quitarAsistenciaDia,
+} from "@/app/protected/bitacora/actions";
 import { RegistroSesionPanel } from "@/components/bitacora/registro-sesion-panel";
 import { seriesDesdeRegistro } from "@/lib/bitacora-series";
 import type { RegistroGuardado } from "@/components/bitacora/sesion-tabla";
@@ -10,7 +15,8 @@ import { Label } from "@/components/ui/label";
 import { getPerfilActual } from "@/lib/perfil";
 import { createClient } from "@/lib/supabase/server";
 import { formatHora, hoyIso } from "@/lib/turnos";
-import type { ReservaConAlumno, Rutina } from "@/lib/types";
+import { detectarDia, rangoSemana } from "@/lib/rutina-dias";
+import type { AsistenciaDia, ReservaConAlumno, RutinaDia } from "@/lib/types";
 
 // Contenido dinámico por usuario (sesión y datos del gimnasio); mismo criterio que el layout.
 export const instant = false;
@@ -43,22 +49,50 @@ export default async function BitacoraPage({
   const reservas = (reservasDelDia ?? []) as ReservaConAlumno[];
   const alumnoIds = [...new Set(reservas.map((r) => r.alumno_id))];
 
-  // Rutinas vigentes y lo ya registrado ese día, de una sola vez para todos los alumnos.
-  const rutinaPorAlumno = new Map<string, Rutina>();
+  // Spec 90: días de entrenamiento de cada alumno, lo ya registrado esa fecha y las
+  // asistencias de la semana (para detectar qué día corresponde).
+  const { desde, hasta } = rangoSemana(fecha);
+  const diasPorAlumno = new Map<string, RutinaDia[]>();
+  const totalDiasPorAlumno = new Map<string, number>();
+  const asistenciasPorAlumno = new Map<string, AsistenciaDia[]>();
   const guardadosPorAlumno = new Map<string, Record<number, RegistroGuardado>>();
+  const diaRegistradoPorAlumno = new Map<string, number>();
   if (alumnoIds.length > 0) {
-    const [{ data: rutinas }, { data: registros }] = await Promise.all([
-      supabase.from("rutinas").select("*").in("alumno_id", alumnoIds).eq("activa", true),
-      supabase
-        .from("registros_rutina")
-        .select("alumno_id, rutina_id, ejercicio_index, series_realizadas, reps_realizadas, peso_kg, detalle_series, notas")
-        .in("alumno_id", alumnoIds)
-        .eq("fecha", fecha)
-        .order("created_at", { ascending: true }),
-    ]);
-    for (const r of (rutinas ?? []) as Rutina[]) rutinaPorAlumno.set(r.alumno_id, r);
+    const [{ data: dias }, { data: alumnos }, { data: asistencias }, { data: registros }] =
+      await Promise.all([
+        supabase.from("rutina_dias").select("*").in("alumno_id", alumnoIds),
+        supabase.from("alumnos").select("id, plan:planes(dias_por_semana)").in("id", alumnoIds),
+        supabase
+          .from("asistencias")
+          .select("*")
+          .in("alumno_id", alumnoIds)
+          .gte("fecha", desde)
+          .lte("fecha", hasta),
+        supabase
+          .from("registros_rutina")
+          .select("alumno_id, numero_dia, ejercicio_index, series_realizadas, reps_realizadas, peso_kg, detalle_series, notas")
+          .in("alumno_id", alumnoIds)
+          .eq("fecha", fecha)
+          .order("created_at", { ascending: true }),
+      ]);
+    for (const d of (dias ?? []) as RutinaDia[]) {
+      const l = diasPorAlumno.get(d.alumno_id) ?? [];
+      l.push(d);
+      diasPorAlumno.set(d.alumno_id, l);
+    }
+    for (const al of alumnos ?? []) {
+      const plan = al.plan as unknown as { dias_por_semana: number } | { dias_por_semana: number }[] | null;
+      const p = Array.isArray(plan) ? plan[0] : plan;
+      if (p) totalDiasPorAlumno.set(al.id, p.dias_por_semana);
+    }
+    for (const a of (asistencias ?? []) as AsistenciaDia[]) {
+      const l = asistenciasPorAlumno.get(a.alumno_id) ?? [];
+      l.push(a);
+      asistenciasPorAlumno.set(a.alumno_id, l);
+    }
     for (const reg of registros ?? []) {
-      if (rutinaPorAlumno.get(reg.alumno_id)?.id !== reg.rutina_id) continue;
+      const dia = (reg.numero_dia as number | null) ?? 1;
+      diaRegistradoPorAlumno.set(reg.alumno_id, dia);
       const g = guardadosPorAlumno.get(reg.alumno_id) ?? {};
       g[reg.ejercicio_index] = {
         series: seriesDesdeRegistro(reg),
@@ -106,22 +140,33 @@ export default async function BitacoraPage({
 
       {reservas.length > 0 && (
         <RegistroSesionPanel
-          items={reservas.map((r) => ({
-            reservaId: r.id,
-            alumnoId: r.alumno_id,
-            nombre: `${r.alumno?.nombres ?? ""} ${r.alumno?.apellidos ?? ""}`.trim(),
-            hora: formatHora(r.hora_inicio),
-            estado: r.estado,
-            asistencia: r.asistencia,
-            rutina: rutinaPorAlumno.get(r.alumno_id) ?? null,
-            guardados: guardadosPorAlumno.get(r.alumno_id) ?? {},
-            guardar: guardarRegistroEjercicio.bind(
-              null,
-              r.alumno_id,
-              rutinaPorAlumno.get(r.alumno_id)?.id ?? "",
-              fecha,
-            ),
-          }))}
+          items={reservas.map((r) => {
+            const total = totalDiasPorAlumno.get(r.alumno_id) ?? 0;
+            const configurados = new Map(
+              (diasPorAlumno.get(r.alumno_id) ?? []).map((d) => [d.numero_dia, d]),
+            );
+            const asistencias = asistenciasPorAlumno.get(r.alumno_id) ?? [];
+            return {
+              reservaId: r.id,
+              alumnoId: r.alumno_id,
+              nombre: `${r.alumno?.nombres ?? ""} ${r.alumno?.apellidos ?? ""}`.trim(),
+              hora: formatHora(r.hora_inicio),
+              estado: r.estado,
+              asistencia: r.asistencia,
+              dias: Array.from({ length: total }, (_, i) => ({
+                numero: i + 1,
+                nombre: configurados.get(i + 1)?.nombre ?? `Día ${i + 1}`,
+                contenido: configurados.get(i + 1)?.contenido ?? [],
+              })),
+              diaDetectado: detectarDia(fecha, total, asistencias),
+              diaRegistrado: diaRegistradoPorAlumno.get(r.alumno_id) ?? null,
+              asistenciaDia: asistencias.find((a) => a.fecha === fecha)?.origen ?? null,
+              guardados: guardadosPorAlumno.get(r.alumno_id) ?? {},
+              guardar: guardarRegistroEjercicio.bind(null, r.alumno_id, fecha),
+              marcarAsistenciaDia: marcarAsistenciaDia.bind(null, r.alumno_id, fecha),
+              quitarAsistenciaDia: quitarAsistenciaDia.bind(null, r.alumno_id, fecha),
+            };
+          })}
           fecha={fecha}
           fechaFutura={fechaFutura}
           marcarAsistencia={marcarAsistencia}

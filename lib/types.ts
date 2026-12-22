@@ -290,6 +290,31 @@ export interface Rutina {
   created_at: string;
 }
 
+/** Spec 90: rutina y ejercicios de un día de entrenamiento (Día 1..N) del alumno. */
+export interface RutinaDia {
+  id: string;
+  gimnasio_id: string;
+  alumno_id: string;
+  numero_dia: number;
+  plantilla_id: string | null;
+  nombre: string;
+  contenido: EjercicioRutina[];
+  created_at: string;
+  updated_at: string;
+}
+
+/** Spec 90: asistencia de un alumno a una fecha de clase. */
+export interface AsistenciaDia {
+  id: string;
+  gimnasio_id: string;
+  alumno_id: string;
+  fecha: string;
+  numero_dia: number | null;
+  origen: "bitacora" | "manual";
+  registrado_por: string | null;
+  created_at: string;
+}
+
 export interface MedidasAvance {
   /** Spec 34: estatura inicial de la carga masiva. */
   estatura_cm?: number;
@@ -341,6 +366,8 @@ export interface RegistroRutina {
   /** Sprint 15: snapshot del peso planificado (campo `peso` de la plantilla) al
    * momento de registrar la sesión — mismo criterio que `*_planificadas`. */
   peso_planificado: string | null;
+  /** Spec 90: día de entrenamiento (Día 1..N); nulo en registros anteriores. */
+  numero_dia: number | null;
   fecha: string;
   registrado_por: string | null;
   origen: OrigenCambio;
@@ -418,6 +445,8 @@ export interface SolicitudPago {
   plan_sistema_id: string | null;
   meses: number;
   monto: number;
+  /** Recargo por comisión de Mercado Pago (spec 84); `monto` es solo el precio del plan. */
+  recargo: number;
   metodo: MetodoSolicitud;
   estado: EstadoSolicitud;
   comprobante_path: string | null;

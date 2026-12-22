@@ -9,7 +9,7 @@ import { createClient } from "@/lib/supabase/server";
 import { validarSeries } from "@/lib/bitacora-series";
 import type { GuardarEjercicioInput, GuardarEjercicioResult } from "@/app/protected/bitacora/actions";
 import { hoyIso } from "@/lib/turnos";
-import type { Rutina } from "@/lib/types";
+import { asegurarRutinaActiva, ejerciciosDelDia, errorSiFechaTieneOtroDia } from "@/lib/rutina-dias";
 
 export type ContactoFormState = {
   error?: string;
@@ -44,10 +44,11 @@ export async function updateContactoAlumno(
 }
 
 /** Spec 33: el alumno guarda un solo ejercicio de la sesión de hoy (fila por fila).
- * La fecha se fuerza a hoy; un registro por rutina + ejercicio + día. Respeta
- * `puede_registrar_bitacora`; el tope semanal lo valida el trigger de la migración 0025. */
+ * La fecha se fuerza a hoy; un registro por ejercicio + día. Respeta
+ * `puede_registrar_bitacora`; el tope semanal lo valida el trigger de la migración 0025.
+ * Spec 90: se registra con el número de día de entrenamiento elegido. */
 export async function guardarRegistroEjercicioPropio(
-  rutinaId: string,
+  numeroDia: number,
   ejercicioIndex: number,
   input: GuardarEjercicioInput,
 ): Promise<GuardarEjercicioResult> {
@@ -61,18 +62,20 @@ export async function guardarRegistroEjercicioPropio(
   }
 
   const supabase = await createClient();
-  const { data: rutina } = await supabase
-    .from("rutinas")
-    .select("*")
-    .eq("id", rutinaId)
-    .eq("alumno_id", alumno.id)
-    .maybeSingle();
-  const ej = (rutina as Rutina | null)?.contenido[ejercicioIndex];
-  if (!rutina || !ej) {
+  const dia = await ejerciciosDelDia(supabase, alumno.id, numeroDia);
+  if (!dia.ok) return dia;
+  const ej = dia.ejercicios[ejercicioIndex];
+  if (!ej) {
     return { ok: false, error: "No se encontró el ejercicio de la rutina." };
   }
 
   const fecha = hoyIso();
+  const otroDia = await errorSiFechaTieneOtroDia(supabase, alumno.id, fecha, numeroDia);
+  if (otroDia) return { ok: false, error: otroDia };
+
+  const rutinaId = await asegurarRutinaActiva(supabase, alumno.id, alumno.gimnasio_id, null);
+  if (!rutinaId) return { ok: false, error: "No se pudo preparar tu rutina. Avisa a tu entrenador." };
+
   const valores = {
     series_realizadas: validado.resumen.series,
     reps_realizadas: validado.resumen.reps,
@@ -85,7 +88,6 @@ export async function guardarRegistroEjercicioPropio(
     .from("registros_rutina")
     .select("id")
     .eq("alumno_id", alumno.id)
-    .eq("rutina_id", rutinaId)
     .eq("fecha", fecha)
     .eq("ejercicio_index", ejercicioIndex)
     .limit(1)
@@ -97,6 +99,7 @@ export async function guardarRegistroEjercicioPropio(
         gimnasio_id: alumno.gimnasio_id,
         alumno_id: alumno.id,
         rutina_id: rutinaId,
+        numero_dia: numeroDia,
         fecha,
         origen: "alumno",
         ejercicio_index: ejercicioIndex,
