@@ -4,6 +4,9 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 
 import { esMesesValido } from "@/lib/pagar-plan";
+import { errorContrasena } from "@/lib/password";
+import { resetearClave, type ResetClaveState } from "@/lib/reset-clave";
+import { parseRut } from "@/lib/rut";
 import { registrarEvento } from "@/lib/seguridad-eventos";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getSuperadminActual } from "@/lib/superadmin";
@@ -44,9 +47,11 @@ export async function editarGimnasio(
   if (!gimnasioId || !nombreGimnasio || !nombreDueno || !email) {
     return { error: "Nombre del gimnasio, del dueño/a y correo son obligatorios." };
   }
-  if (password && password.length < 6) {
-    return { error: "La contraseña debe tener al menos 6 caracteres." };
-  }
+  const errorPassword = password ? errorContrasena(password) : null;
+  if (errorPassword) return { error: errorPassword };
+  const rutInput = String(formData.get("rut") ?? "").trim();
+  const rut = rutInput ? parseRut(rutInput) : null;
+  if (rutInput && !rut) return { error: "El RUT del dueño/a no es válido." };
   if (hasta && !FECHA.test(hasta)) return { error: "Fecha de vencimiento inválida." };
 
   const admin = createAdminClient();
@@ -81,7 +86,14 @@ export async function editarGimnasio(
       .maybeSingle();
     if (!perfil) return { error: "El dueño/a no corresponde a este gimnasio." };
 
-    await admin.from("perfiles").update({ nombre_completo: nombreDueno }).eq("id", duenoId);
+    const { error: perfilError } = await admin
+      .from("perfiles")
+      .update({
+        nombre_completo: nombreDueno,
+        ...(rut ? { rut: rut.rut, dig_ver: rut.dv } : {}),
+      })
+      .eq("id", duenoId);
+    if (perfilError) return { error: "No se pudo guardar el dueño/a." };
     const { error: userError } = await admin.auth.admin.updateUserById(duenoId, {
       email,
       ...(password ? { password } : {}),
@@ -199,4 +211,27 @@ export async function registrarPagoManual(
 
   revalidar(gimnasioId);
   return { ok: "Pago registrado y suscripción extendida." };
+}
+
+/** Spec 91: el superadmin resetea la clave del dueño/a de un gimnasio. */
+export async function resetearClaveDueno(gimnasioId: string): Promise<ResetClaveState> {
+  const superadmin = await requireSuperadmin();
+  const { data: perfil, error } = await createAdminClient()
+    .from("perfiles")
+    .select("id, rut")
+    .eq("gimnasio_id", gimnasioId)
+    .eq("rol", "dueño")
+    .maybeSingle();
+  if (error || !perfil) return { error: "No se encontró al dueño/a." };
+  if (!perfil.rut) return { error: "Ingresa y guarda el RUT del dueño/a." };
+
+  const resultado = await resetearClave(perfil.id, perfil.rut);
+  if (resultado.ok) {
+    await registrarEvento("clave_reseteada", {
+      gimnasioId,
+      usuarioId: superadmin.id,
+      detalle: { dueno: perfil.id },
+    });
+  }
+  return resultado;
 }

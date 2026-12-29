@@ -2,7 +2,12 @@
 
 import { useActionState } from "react";
 
-import { editarGimnasio, type GimnasioFormState } from "@/app/superadmin/gimnasios/actions";
+import {
+  editarGimnasio,
+  resetearClaveDueno,
+  type GimnasioFormState,
+} from "@/app/superadmin/gimnasios/actions";
+import { ResetClaveButton } from "@/components/reset-clave-button";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -19,6 +24,7 @@ export function GimnasioForm({
   duenoId,
   nombreGimnasio,
   nombreDueno,
+  rutDueno,
   email,
   planId,
   suscripcionHasta,
@@ -28,6 +34,8 @@ export function GimnasioForm({
   duenoId: string | null;
   nombreGimnasio: string;
   nombreDueno: string;
+  /** RUT ya formateado; vacío si aún no se ha ingresado. */
+  rutDueno: string;
   email: string;
   planId: string | null;
   suscripcionHasta: string | null;
@@ -52,12 +60,16 @@ export function GimnasioForm({
           <Input id="nombre_completo" name="nombre_completo" defaultValue={nombreDueno} required />
         </div>
         <div className="grid gap-2">
+          <Label htmlFor="rut">RUT del dueño/a</Label>
+          <Input id="rut" name="rut" defaultValue={rutDueno} placeholder="12.345.678-9" />
+        </div>
+        <div className="grid gap-2">
           <Label htmlFor="email">Correo electrónico</Label>
           <Input id="email" name="email" type="email" defaultValue={email} required />
         </div>
         <div className="grid gap-2">
           <Label htmlFor="password">Nueva contraseña (opcional)</Label>
-          <Input id="password" name="password" type="text" minLength={6} placeholder="Sin cambios" />
+          <Input id="password" name="password" type="text" minLength={8} placeholder="Sin cambios" />
         </div>
         <div className="grid gap-2">
           <Label htmlFor="plan_sistema_id">Plan del sistema</Label>
@@ -80,6 +92,15 @@ export function GimnasioForm({
           />
         </div>
       </div>
+      {duenoId && (
+        <div className="self-start">
+          <ResetClaveButton
+            accion={resetearClaveDueno.bind(null, gimnasioId)}
+            nombre={nombreDueno || "el dueño/a"}
+            motivoDeshabilitado={rutDueno ? undefined : "Ingresa y guarda el RUT del dueño/a"}
+          />
+        </div>
+      )}
       {state.error && <p className="text-sm text-destructive">{state.error}</p>}
       {state.ok && <p className="text-sm text-primary">{state.ok}</p>}
       <Button type="submit" size="sm" className="w-fit" disabled={isPending}>

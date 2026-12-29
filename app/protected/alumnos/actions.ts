@@ -9,6 +9,8 @@ import { estadoPlan } from "@/lib/planes";
 import { parseRut } from "@/lib/rut";
 import { registrarEvento } from "@/lib/seguridad-eventos";
 import { createClient } from "@/lib/supabase/server";
+import { resetearClave, type ResetClaveState } from "@/lib/reset-clave";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { hoyIso } from "@/lib/turnos";
 import type { MedidasAvance } from "@/lib/types";
 
@@ -419,4 +421,55 @@ export async function createAvance(
 
   revalidatePath(`/protected/alumnos/${alumnoId}`);
   redirect(`/protected/alumnos/${alumnoId}?vista=progreso&avance=1`);
+}
+
+/** Spec 91: el dueño/a resetea la clave de un alumno de su gimnasio. */
+export async function resetearClaveAlumno(alumnoId: string): Promise<ResetClaveState> {
+  const perfilData = await getPerfilActual();
+  if (!perfilData || perfilData.perfil.rol !== "dueño") {
+    return { error: "No tienes permiso para resetear claves." };
+  }
+  const { id: duenoId, gimnasio_id: gimnasioId } = perfilData.perfil;
+
+  const supabase = await createClient();
+  const { data: alumno } = await supabase
+    .from("alumnos")
+    .select("user_id, email, rut")
+    .eq("id", alumnoId)
+    .eq("gimnasio_id", gimnasioId)
+    .maybeSingle();
+  if (!alumno) return { error: "No se encontró al alumno." };
+  if (!alumno.user_id) return { error: "El alumno no tiene acceso al portal." };
+
+  // La ficha no basta: una mal vinculada permitiría tomar la cuenta de otra persona.
+  const admin = createAdminClient();
+  const [cuenta, perfil, superadmin] = await Promise.all([
+    admin.auth.admin.getUserById(alumno.user_id),
+    admin.from("perfiles").select("id").eq("id", alumno.user_id).maybeSingle(),
+    admin.from("superadmins").select("id").eq("id", alumno.user_id).maybeSingle(),
+  ]);
+  const user = cuenta.data.user;
+  const gimnasioCuenta = user?.app_metadata?.gimnasio_id;
+  if (
+    !user ||
+    perfil.error ||
+    perfil.data ||
+    superadmin.error ||
+    superadmin.data ||
+    !alumno.email ||
+    user.email?.toLowerCase() !== alumno.email.toLowerCase() ||
+    (gimnasioCuenta && gimnasioCuenta !== gimnasioId)
+  ) {
+    return { error: "La cuenta vinculada no corresponde a este alumno. Contacta a soporte." };
+  }
+
+  const resultado = await resetearClave(user.id, alumno.rut);
+  if (resultado.ok) {
+    await registrarEvento("clave_reseteada", {
+      gimnasioId,
+      usuarioId: duenoId,
+      detalle: { alumno: alumnoId },
+    });
+  }
+  return resultado;
 }

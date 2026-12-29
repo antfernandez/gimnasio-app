@@ -15,6 +15,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { formatFecha, formatMonto, formatPeriodo } from "@/lib/format";
+import { formatRut } from "@/lib/rut";
 import { cortarPagina, leerPagina } from "@/lib/paginacion";
 import { precioMensualConIva } from "@/lib/planes-sistema";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -59,6 +60,9 @@ export default async function GimnasioFichaPage({
   const g = gimnasios.find((x) => x.id === id);
   if (!g) notFound();
   const estado = estadoSuscripcion(g, hoy);
+  const { data: dueno } = g.dueno_id
+    ? await admin.from("perfiles").select("rut, dig_ver").eq("id", g.dueno_id).maybeSingle()
+    : { data: null };
 
   // Planes ofrecibles: vigentes hoy, más el actual del gimnasio aunque haya vencido.
   const vigentes = (planes ?? []).filter(
@@ -102,6 +106,7 @@ export default async function GimnasioFichaPage({
             duenoId={g.dueno_id}
             nombreGimnasio={g.nombre}
             nombreDueno={g.dueno_nombre === "—" ? "" : g.dueno_nombre}
+            rutDueno={dueno?.rut ? formatRut(dueno.rut, dueno.dig_ver) : ""}
             email={g.email === "—" ? "" : g.email}
             planId={g.plan_sistema_id}
             suscripcionHasta={g.suscripcion_hasta}

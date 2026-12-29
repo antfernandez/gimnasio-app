@@ -5,6 +5,7 @@ import { notFound } from "next/navigation";
 import {
   actualizarMembresia,
   createAvance,
+  resetearClaveAlumno,
   updateAlumno,
 } from "@/app/protected/alumnos/actions";
 import { cargarDiaRutina, guardarDiaRutina } from "@/app/protected/rutinas/actions";
@@ -14,6 +15,7 @@ import { ProgresoPdfSelector } from "@/components/alumnos/progreso-pdf-selector"
 import { ToggleActivoButton } from "@/components/alumnos/toggle-activo-button";
 import { NuevoAvance } from "@/components/avances/nuevo-avance";
 import { MedidasDialog } from "@/components/avances/medidas-dialog";
+import { ResetClaveButton } from "@/components/reset-clave-button";
 import { ProgresoRutina } from "@/components/bitacora/progreso-rutina";
 import { SesionDetalleDialog } from "@/components/bitacora/sesion-detalle-dialog";
 import { BarChart } from "@/components/charts/bar-chart";
@@ -170,11 +172,22 @@ export default async function FichaAlumnoPage({
                 alumno={a}
                 submitLabel="Guardar cambios"
                 accionTitulo={
-                  <ToggleActivoButton
-                    id={a.id}
-                    activo={a.activo}
-                    nombreCompleto={`${a.nombres} ${a.apellidos}`}
-                  />
+                  <div className="flex items-start gap-2">
+                    {perfilData.perfil.rol === "dueño" && (
+                      <ResetClaveButton
+                        accion={resetearClaveAlumno.bind(null, a.id)}
+                        nombre={`${a.nombres} ${a.apellidos}`}
+                        motivoDeshabilitado={
+                          a.user_id ? undefined : "Sin acceso al portal"
+                        }
+                      />
+                    )}
+                    <ToggleActivoButton
+                      id={a.id}
+                      activo={a.activo}
+                      nombreCompleto={`${a.nombres} ${a.apellidos}`}
+                    />
+                  </div>
                 }
               />
             </CardContent>

@@ -6,6 +6,7 @@ import { redirect } from "next/navigation";
 import { slugify, withRandomSuffix } from "@/lib/slug";
 import { registrarEvento } from "@/lib/seguridad-eventos";
 import { errorContrasena } from "@/lib/password";
+import { parseRut } from "@/lib/rut";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getSuperadminActual } from "@/lib/superadmin";
 
@@ -48,9 +49,12 @@ export async function crearAdmin(
   const nombreCompleto = String(formData.get("nombre_completo") ?? "").trim();
   const nombreGimnasio = String(formData.get("nombre_gimnasio") ?? "").trim();
 
+  const rut = parseRut(String(formData.get("rut") ?? "").trim());
+
   if (!email || !password || !nombreCompleto || !nombreGimnasio) {
     return { error: "Todos los campos son obligatorios." };
   }
+  if (!rut) return { error: "El RUT del dueño/a no es válido." };
   const errorPassword = errorContrasena(password);
   if (errorPassword) return { error: errorPassword };
 
@@ -92,6 +96,8 @@ export async function crearAdmin(
     gimnasio_id: gimnasioId,
     nombre_completo: nombreCompleto,
     rol: "dueño",
+    rut: rut.rut,
+    dig_ver: rut.dv,
   });
   if (perfilError) {
     return {

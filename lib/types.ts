@@ -25,6 +25,9 @@ export interface Perfil {
   gimnasio_id: string;
   nombre_completo: string;
   rol: RolPerfil;
+  /** Spec 91: solo dueños; nulo hasta que el superadmin lo ingresa. */
+  rut?: number | null;
+  dig_ver?: string | null;
   created_at: string;
 }
 

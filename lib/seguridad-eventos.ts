@@ -13,6 +13,7 @@ export const TIPOS_EVENTO = [
   "alumno_dado_de_baja",
   "cuenta_admin_creada",
   "cuenta_admin_baja",
+  "clave_reseteada",
 ] as const;
 export type TipoEventoSeguridad = (typeof TIPOS_EVENTO)[number];
 

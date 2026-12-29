@@ -25,12 +25,16 @@ export function CrearAdminForm() {
           <Input id="nombre_completo" name="nombre_completo" required />
         </div>
         <div className="grid gap-2">
+          <Label htmlFor="rut">RUT del dueño/a</Label>
+          <Input id="rut" name="rut" placeholder="12.345.678-9" required />
+        </div>
+        <div className="grid gap-2">
           <Label htmlFor="email">Correo electrónico</Label>
           <Input id="email" name="email" type="email" required />
         </div>
         <div className="grid gap-2">
           <Label htmlFor="password">Contraseña inicial</Label>
-          <Input id="password" name="password" type="text" required minLength={6} />
+          <Input id="password" name="password" type="text" required minLength={8} />
         </div>
       </div>
       {state.error && <p className="text-sm text-destructive">{state.error}</p>}

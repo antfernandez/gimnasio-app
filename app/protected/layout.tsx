@@ -47,6 +47,13 @@ export default async function ProtectedLayout({
         : "/auth/login/dueno?baja=1",
     );
   }
+  // Spec 91: tras un reseteo, la clave se cambia antes de usar el panel.
+  const {
+    data: { user },
+  } = await (await createClient()).auth.getUser();
+  if (user?.app_metadata?.debe_cambiar_clave === true) {
+    redirect("/auth/update-password");
+  }
   const inicial = perfil.nombre_completo.trim().charAt(0).toUpperCase() || "?";
 
   return (
