@@ -22,8 +22,8 @@ type Props = {
   ejercicios: EjercicioOpcion[];
   value: string;
   onChange: (id: string) => void;
-  /** Texto a mostrar cuando `value` no está entre las opciones (ejercicio
-   * desactivado o eliminado del catálogo desde que se guardó la plantilla). */
+  /** Texto a mostrar cuando `value` no está entre las opciones: ejercicio
+   * desactivado, eliminado o guardado solo con su nombre, sin enlace al catálogo. */
   etiquetaFallback?: string;
   invalid?: boolean;
   /** Deshabilitado: fondo gris claro y sin abrir la lista (spec 50). */
@@ -85,7 +85,7 @@ export function EjercicioCombobox({
   };
 
   return (
-    <div ref={raiz} className="relative">
+    <div ref={raiz} className="relative min-w-0">
       <button
         type="button"
         role="combobox"
@@ -100,13 +100,13 @@ export function EjercicioCombobox({
       >
         <span
           className={cn(
-            "truncate",
-            seleccionado || (value && etiquetaFallback)
+            "min-w-0 truncate",
+            seleccionado || etiquetaFallback
               ? "text-foreground"
               : "text-muted-foreground",
           )}
         >
-          {seleccionado?.nombre ?? (value && etiquetaFallback) ?? "Elige un ejercicio"}
+          {seleccionado?.nombre || etiquetaFallback || "Elige un ejercicio"}
         </span>
         <ChevronsUpDown className="h-4 w-4 shrink-0 text-muted-foreground" />
       </button>

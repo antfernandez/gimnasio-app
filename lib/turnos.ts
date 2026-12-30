@@ -109,6 +109,18 @@ export function hoyIso(): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 }
 
+/** Hoy en Chile; la base valida los bloqueos con esta misma zona (spec 92). */
+export function hoyChileIso(): string {
+  return new Intl.DateTimeFormat("en-CA", { timeZone: "America/Santiago" }).format(new Date());
+}
+
+/** Spec 92: fecha bloqueada -> motivo, para pintar el calendario. */
+export function mapaBloqueos(
+  dias: { fecha: string; motivo: string | null }[] | null,
+): Record<string, string | null> {
+  return Object.fromEntries((dias ?? []).map((d) => [d.fecha, d.motivo]));
+}
+
 /** Hint de UI: ¿esta reserva todavía está dentro de la ventana de 24 h de Valinor?
  * Aproximado (usa la hora local del navegador, no 'America/Santiago' explícito) —
  * suficiente para mostrar/ocultar el aviso de penalidad antes de confirmar; el

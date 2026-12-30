@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 
 import { getPerfilActual } from "@/lib/perfil";
-import { PRESET_HORARIO_VALINOR } from "@/lib/turnos";
+import { hoyChileIso, PRESET_HORARIO_VALINOR, sumarDias } from "@/lib/turnos";
 import { createClient } from "@/lib/supabase/server";
 
 export type HorarioFormState = {
@@ -268,6 +268,9 @@ export async function crearReservaDueno(
   });
 
   if (error) {
+    if (error.message?.includes("dia_bloqueado")) {
+      return { error: "Ese día está bloqueado." };
+    }
     if (error.message?.includes("cupos")) {
       return { error: "No quedan cupos disponibles para ese turno." };
     }
@@ -319,6 +322,9 @@ export async function reprogramarReservaDueno(
   revalidatePath("/protected");
 
   if (error) {
+    if (error.message?.includes("dia_bloqueado")) {
+      return { error: "El día elegido está bloqueado." };
+    }
     if (error.message?.includes("cupos")) {
       return { error: "No quedan cupos disponibles en el nuevo horario elegido." };
     }
@@ -336,4 +342,109 @@ export async function marcarAlertaVista(id: string): Promise<void> {
 
   revalidatePath("/protected/turnos");
   revalidatePath("/protected");
+}
+
+export type ReservaAfectada = {
+  id: string;
+  fecha: string;
+  horaInicio: string;
+  alumno: string;
+};
+
+export type BloqueoFormState = {
+  error?: string;
+  exito?: string;
+  /** Si viene, falta que el dueño confirme la cancelación de estas reservas. */
+  confirmar?: {
+    desde: string;
+    hasta: string;
+    motivo: string;
+    afectadas: ReservaAfectada[];
+  };
+};
+
+/** Spec 92: bloquea uno o varios días. Si hay reservas que se cancelarían, primero
+ * las devuelve para que el dueño confirme. */
+export async function bloquearDias(
+  _prevState: BloqueoFormState,
+  formData: FormData,
+): Promise<BloqueoFormState> {
+  const trim = (key: string) => String(formData.get(key) ?? "").trim();
+  const desde = trim("desde");
+  const hasta = trim("hasta") || desde;
+  const motivo = trim("motivo");
+  const esFecha = (v: string) => /^\d{4}-\d{2}-\d{2}$/.test(v);
+
+  if (!esFecha(desde) || !esFecha(hasta)) return { error: "Ingresa una fecha válida." };
+  if (desde < hoyChileIso()) return { error: "Solo puedes bloquear desde hoy en adelante." };
+  if (hasta < desde) return { error: "La fecha final no puede ser anterior a la inicial." };
+  if (hasta > sumarDias(desde, 59)) return { error: "El rango máximo es de 60 días." };
+  if (motivo.length > 120) return { error: "El motivo admite hasta 120 caracteres." };
+
+  const perfilData = await getPerfilActual();
+  if (!perfilData) redirect("/auth/login");
+
+  const supabase = await createClient();
+  const fallo = { error: "No se pudo bloquear. Intenta de nuevo." };
+
+  if (trim("confirmado") !== "1") {
+    const { data, error } = await supabase
+      .rpc("reservas_afectadas_bloqueo", { p_desde: desde, p_hasta: hasta })
+      .select("id, fecha, hora_inicio, alumno:alumnos(nombres, apellidos)");
+    if (error) return fallo;
+    const filas = (data ?? []) as unknown as {
+      id: string;
+      fecha: string;
+      hora_inicio: string;
+      alumno: { nombres: string; apellidos: string } | null;
+    }[];
+    if (filas.length > 0) {
+      return {
+        confirmar: {
+          desde,
+          hasta,
+          motivo,
+          afectadas: filas.map((f) => ({
+            id: f.id,
+            fecha: f.fecha,
+            horaInicio: f.hora_inicio,
+            alumno: f.alumno ? `${f.alumno.nombres} ${f.alumno.apellidos}` : "Alumno",
+          })),
+        },
+      };
+    }
+  }
+
+  const { data: canceladas, error } = await supabase.rpc("bloquear_dias", {
+    p_desde: desde,
+    p_hasta: hasta,
+    p_motivo: motivo || null,
+  });
+  if (error) return fallo;
+
+  revalidarCalendario();
+  const n = Number(canceladas ?? 0);
+  return {
+    exito:
+      n === 0
+        ? "Días bloqueados."
+        : `Días bloqueados. Se cancel${n === 1 ? "ó 1 reserva" : `aron ${n} reservas`}.`,
+  };
+}
+
+export async function desbloquearDia(id: string): Promise<void> {
+  const perfilData = await getPerfilActual();
+  if (!perfilData) redirect("/auth/login");
+
+  const supabase = await createClient();
+  await supabase.from("dias_bloqueados").delete().eq("id", id);
+
+  revalidarCalendario();
+}
+
+function revalidarCalendario() {
+  revalidatePath("/protected/turnos/horario");
+  revalidatePath("/protected/turnos");
+  revalidatePath("/protected");
+  revalidatePath("/portal/turnos");
 }

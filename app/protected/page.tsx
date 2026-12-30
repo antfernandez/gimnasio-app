@@ -17,6 +17,7 @@ import { getPerfilActual } from "@/lib/perfil";
 import { createClient } from "@/lib/supabase/server";
 import {
   construirSlots,
+  mapaBloqueos,
   diasDeLaSemana,
   diasDelMes,
   formatHora,
@@ -150,6 +151,7 @@ export default async function DashboardPage() {
     { count: altasMes },
     { count: alumnosEnBaja },
     { count: cambiosPlanPendientes },
+    { data: diasBloqueados },
   ] = await Promise.all([
     supabase.from("horarios_disponibles").select("*").eq("gimnasio_id", gimnasioId),
     supabase
@@ -194,11 +196,19 @@ export default async function DashboardPage() {
       .select("*", { count: "exact", head: true })
       .eq("gimnasio_id", gimnasioId)
       .eq("estado", "pendiente"),
+    // Spec 92: los días bloqueados no suman cupos.
+    supabase
+      .from("dias_bloqueados")
+      .select("fecha, motivo")
+      .eq("gimnasio_id", gimnasioId)
+      .gte("fecha", semana[0])
+      .lte("fecha", semana[6]),
   ]);
 
   const listaHorarios = (horarios ?? []) as HorarioDisponible[];
   const reservas = (reservasHoy ?? []) as ReservaConAlumno[];
-  const slotsHoy = construirSlots([hoy], listaHorarios)
+  const bloqueos = mapaBloqueos(diasBloqueados);
+  const slotsHoy = construirSlots(hoy in bloqueos ? [] : [hoy], listaHorarios)
     .map((base) => {
       const reservasDelSlot = reservas.filter((r) => r.hora_inicio === base.horaInicio);
       return { ...base, cuposOcupados: reservasDelSlot.length, reservas: reservasDelSlot };
@@ -231,7 +241,10 @@ export default async function DashboardPage() {
 
   // Ocupación (semanal agregada y por bloque horario)
   const reservasEnSemana = (reservasSemana ?? []) as ReservaConAlumno[];
-  const slotsSemana = construirSlots(semana, listaHorarios).map((base) => ({
+  const slotsSemana = construirSlots(
+    semana.filter((d) => !(d in bloqueos)),
+    listaHorarios,
+  ).map((base) => ({
     ...base,
     cuposOcupados: reservasEnSemana.filter(
       (r) => r.fecha === base.fecha && r.hora_inicio === base.horaInicio,

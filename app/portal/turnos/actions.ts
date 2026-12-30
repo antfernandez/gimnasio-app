@@ -37,6 +37,9 @@ export async function crearReservaAlumno(
   });
 
   if (error) {
+    if (error.message?.includes("dia_bloqueado")) {
+      return { error: "Ese día el gimnasio está cerrado." };
+    }
     if (error.message?.includes("cupos")) {
       return { error: "No quedan cupos disponibles para ese turno." };
     }
@@ -95,6 +98,9 @@ export async function reprogramarReservaAlumno(
   revalidatePath("/portal/turnos");
 
   if (error) {
+    if (error.message?.includes("dia_bloqueado")) {
+      return { error: "El gimnasio está cerrado el día elegido." };
+    }
     if (error.message?.includes("cupos")) {
       return { error: "No quedan cupos disponibles en el nuevo horario elegido." };
     }

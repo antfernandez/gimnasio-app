@@ -337,6 +337,20 @@ export interface MedidasAvance {
   pantorrillas_cm?: number;
 }
 
+/** Spec 93: lecturas de la báscula TANITA. */
+export interface TanitaAvance {
+  modelo?: string;
+  hora?: string;
+  grasa_pct?: number;
+  agua_pct?: number;
+  masa_muscular_kg?: number;
+  valoracion_fisica?: number;
+  masa_osea_kg?: number;
+  dci_bmr_kcal?: number;
+  edad_metabolica?: number;
+  grasa_visceral?: number;
+}
+
 export interface Avance {
   id: string;
   gimnasio_id: string;
@@ -345,6 +359,8 @@ export interface Avance {
   fecha: string;
   peso_kg: number | null;
   medidas: MedidasAvance;
+  /** Spec 93; ausente mientras no se aplique la migración 0052. */
+  tanita?: TanitaAvance;
   notas: string | null;
   created_at: string;
 }
@@ -390,6 +406,15 @@ export interface HorarioDisponible {
   duracion_min: number;
   cupos: number;
   activo: boolean;
+  created_at: string;
+}
+
+/** Spec 92: día completo cerrado por el dueño. */
+export interface DiaBloqueado {
+  id: string;
+  gimnasio_id: string;
+  fecha: string; // "YYYY-MM-DD"
+  motivo: string | null;
   created_at: string;
 }
 

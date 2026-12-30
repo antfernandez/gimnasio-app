@@ -2,6 +2,7 @@ import { ArrowLeft } from "lucide-react";
 import Link from "next/link";
 
 import { AplicarPresetButton } from "@/components/turnos/aplicar-preset-button";
+import { DiasBloqueados } from "@/components/turnos/dias-bloqueados";
 import { DuplicarDiaForm } from "@/components/turnos/duplicar-dia-form";
 import { HorarioForm } from "@/components/turnos/horario-form";
 import { HorarioRowActions } from "@/components/turnos/horario-row-actions";
@@ -17,8 +18,8 @@ import {
 } from "@/components/ui/table";
 import { getPerfilActual } from "@/lib/perfil";
 import { createClient } from "@/lib/supabase/server";
-import { formatHora, NOMBRES_DIA, NOMBRES_DIA_CORTO, ORDEN_DIAS } from "@/lib/turnos";
-import type { DiaSemana, HorarioDisponible } from "@/lib/types";
+import { formatHora, hoyChileIso, NOMBRES_DIA, NOMBRES_DIA_CORTO, ORDEN_DIAS } from "@/lib/turnos";
+import type { DiaBloqueado, DiaSemana, HorarioDisponible } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 // Contenido dinámico por usuario (sesión y datos del gimnasio); mismo criterio que el layout.
@@ -40,6 +41,14 @@ export default async function HorarioPage({
     .eq("gimnasio_id", perfilData.perfil.gimnasio_id)
     .order("dia_semana", { ascending: true })
     .order("hora_inicio", { ascending: true });
+
+  const hoy = hoyChileIso();
+  const { data: bloqueos } = await supabase
+    .from("dias_bloqueados")
+    .select("*")
+    .eq("gimnasio_id", perfilData.perfil.gimnasio_id)
+    .gte("fecha", hoy)
+    .order("fecha", { ascending: true });
 
   const lista = (horarios ?? []) as HorarioDisponible[];
   const diasConHorario = ORDEN_DIAS.filter((d) => lista.some((h) => h.dia_semana === d));
@@ -178,6 +187,8 @@ export default async function HorarioPage({
           )}
         </CardContent>
       </Card>
+
+      <DiasBloqueados hoy={hoy} bloqueos={(bloqueos ?? []) as DiaBloqueado[]} />
     </div>
   );
 }

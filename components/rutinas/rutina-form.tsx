@@ -163,9 +163,9 @@ export function RutinaForm({
         {filas.map((fila, i) => (
           <div
             key={fila.id}
-            className="grid gap-3 rounded-[9px] border border-border p-4 sm:grid-cols-[1fr_5rem_5rem_6rem_1fr_auto]"
+            className="grid gap-3 rounded-[9px] border border-border p-4 grid-cols-1 sm:grid-cols-[minmax(0,1fr)_5rem_5rem_6rem_minmax(0,1fr)_auto]"
           >
-            <div className="grid gap-1.5">
+            <div className="grid min-w-0 grid-cols-1 content-start gap-1.5">
               {i === 0 && (
                 <span className="text-xs text-muted-foreground">
                   Ejercicio
@@ -178,7 +178,7 @@ export function RutinaForm({
                     ejercicios={ejercicios}
                     value={fila.ejercicio_id}
                     onChange={(eid) => elegirEjercicio(fila.id, eid)}
-                    etiquetaFallback={fila.ejercicio_id ? fila.ejercicio : undefined}
+                    etiquetaFallback={fila.ejercicio || undefined}
                   />
                 </div>
                 <EjercicioInfo

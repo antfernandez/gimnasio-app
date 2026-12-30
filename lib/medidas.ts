@@ -32,6 +32,35 @@ export function listarMedidas(medidas: MedidasAvance): { etiqueta: string; valor
     .map((m) => ({ etiqueta: m.etiqueta, valor: medidas[m.campo]! }));
 }
 
+const SIN_LADO = [
+  { campo: "cuello_cm", etiqueta: "Cuello" },
+  { campo: "pecho_cm", etiqueta: "Pecho" },
+  { campo: "cintura_cm", etiqueta: "Cintura" },
+  { campo: "cadera_cm", etiqueta: "Cadera" },
+] as const;
+
+const CON_LADO = [
+  { zona: "Brazo", izq: "brazo_izq_cm", der: "brazo_der_cm", antiguo: "brazo_cm" },
+  { zona: "Muslo", izq: "muslo_izq_cm", der: "muslo_der_cm", antiguo: "muslos_cm" },
+  { zona: "Pantorrilla", izq: "pantorrilla_izq_cm", der: "pantorrilla_der_cm", antiguo: "pantorrillas_cm" },
+] as const;
+
+/** Spec 94: medidas sin lado (de arriba hacia abajo) y pares izquierda / derecha;
+ * `antiguo` es el valor de registros previos a la separación por lado. */
+export function agruparMedidas(medidas: MedidasAvance) {
+  const simples = SIN_LADO.filter((m) => medidas[m.campo] != null).map((m) => ({
+    etiqueta: m.etiqueta,
+    valor: medidas[m.campo]!,
+  }));
+  const pares = CON_LADO.map((p) => ({
+    zona: p.zona,
+    izq: medidas[p.izq],
+    der: medidas[p.der],
+    antiguo: medidas[p.antiguo],
+  })).filter((p) => p.izq != null || p.der != null || p.antiguo != null);
+  return { simples, pares };
+}
+
 export function formatMedidas(medidas: MedidasAvance): string {
   const partes = listarMedidas(medidas).map((m) => `${m.etiqueta} ${m.valor}cm`);
   return partes.length > 0 ? partes.join(" · ") : "—";

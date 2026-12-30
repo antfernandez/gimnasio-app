@@ -8,17 +8,19 @@ import {
   resetearClaveAlumno,
   updateAlumno,
 } from "@/app/protected/alumnos/actions";
+import { EvaluacionPanel } from "@/components/evaluaciones/evaluacion-panel";
 import { cargarDiaRutina, guardarDiaRutina } from "@/app/protected/rutinas/actions";
 import { AlumnoForm } from "@/components/alumnos/alumno-form";
 import { MembresiaForm } from "@/components/alumnos/membresia-form";
 import { ProgresoPdfSelector } from "@/components/alumnos/progreso-pdf-selector";
 import { ToggleActivoButton } from "@/components/alumnos/toggle-activo-button";
 import { NuevoAvance } from "@/components/avances/nuevo-avance";
+import { GraficoPesoDialog } from "@/components/avances/grafico-peso-dialog";
 import { MedidasDialog } from "@/components/avances/medidas-dialog";
+import { TablaTanita } from "@/components/avances/tabla-tanita";
 import { ResetClaveButton } from "@/components/reset-clave-button";
 import { ProgresoRutina } from "@/components/bitacora/progreso-rutina";
 import { SesionDetalleDialog } from "@/components/bitacora/sesion-detalle-dialog";
-import { BarChart } from "@/components/charts/bar-chart";
 import { PersonalizarRutinaForm } from "@/components/rutinas/personalizar-rutina-form";
 import { CargarDiaForm } from "@/components/rutinas/cargar-dia-form";
 import { Acordeon } from "@/components/ui/acordeon";
@@ -34,13 +36,15 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { fetchEjercicios, fetchZonas } from "@/lib/ejercicios";
+import type { EvaluacionAlumno, TipoEvaluacion } from "@/lib/evaluaciones";
 import { formatFecha } from "@/lib/format";
 import { cortarPagina, leerPagina } from "@/lib/paginacion";
 import { getPerfilActual } from "@/lib/perfil";
 import { estadoPlan } from "@/lib/planes";
 import { agruparSesiones, detalleSesion } from "@/lib/progreso";
 import { createClient } from "@/lib/supabase/server";
-import { hoyIso } from "@/lib/turnos";
+import { tieneTanita } from "@/lib/tanita";
+import { hoyChileIso, hoyIso } from "@/lib/turnos";
 import type {
   Alumno,
   Avance,
@@ -55,21 +59,24 @@ import type {
 // Contenido dinámico por usuario (sesión y datos del gimnasio); mismo criterio que el layout.
 export const instant = false;
 
-type Vista = "datos" | "membresia" | "progreso";
+type Vista = "datos" | "membresia" | "progreso" | "evaluacion";
 
 const VISTAS: { value: Vista; label: string }[] = [
   { value: "datos", label: "Datos Personales" },
   { value: "membresia", label: "Membresía" },
   { value: "progreso", label: "Progreso" },
+  { value: "evaluacion", label: "Evaluación" },
 ];
 
-function Seccion({ titulo, children }: { titulo: string; children: React.ReactNode }) {
+function Seccion({ titulo, children }: { titulo?: string; children: React.ReactNode }) {
   return (
     <Card>
       <CardContent className="pt-6">
-        <h3 className="mb-4 text-sm font-semibold uppercase tracking-wide text-muted-foreground">
-          {titulo}
-        </h3>
+        {titulo && (
+          <h3 className="mb-4 text-sm font-semibold uppercase tracking-wide text-muted-foreground">
+            {titulo}
+          </h3>
+        )}
         {children}
       </CardContent>
     </Card>
@@ -207,6 +214,10 @@ export default async function FichaAlumnoPage({
         />
       )}
 
+      {vista === "evaluacion" && (
+        <EvaluacionVista alumno={a} tab={tab} hoy={hoyChileIso()} avanceOk={avanceOk === "1"} />
+      )}
+
       {vista === "progreso" && (
         <ProgresoVista
           alumno={a}
@@ -321,13 +332,7 @@ async function ProgresoVista({
   mesFiltro?: string;
 }) {
   const supabase = await createClient();
-  const [{ data: asistenciasData }, { data: registros }, { data: avances }] = await Promise.all([
-    supabase
-      .from("asistencias")
-      .select("fecha, numero_dia, origen")
-      .eq("alumno_id", a.id)
-      .order("fecha", { ascending: false })
-      .limit(60),
+  const [{ data: registros }, { data: avances }] = await Promise.all([
     supabase
       .from("registros_rutina")
       .select("*")
@@ -381,30 +386,7 @@ async function ProgresoVista({
 
       {tabActiva === "ejercicios" && (
       <>
-      <Seccion titulo="Asistencias">
-        {(asistenciasData ?? []).length === 0 ? (
-          <p className="text-sm text-muted-foreground">Aún no hay asistencias registradas.</p>
-        ) : (
-          <>
-            <p className="mb-3 text-sm text-muted-foreground">
-              {asistenciasData?.length} clase{asistenciasData?.length === 1 ? "" : "s"} registrada
-              {asistenciasData?.length === 1 ? "" : "s"} (últimas 60).
-            </p>
-            <div className="flex flex-wrap gap-2">
-              {(asistenciasData ?? []).map((x) => (
-                <span
-                  key={x.fecha}
-                  className="rounded-full border border-border px-3 py-1 text-xs text-foreground"
-                >
-                  {formatFecha(x.fecha)}
-                  {x.numero_dia ? ` · Día ${x.numero_dia}` : ""}
-                </span>
-              ))}
-            </div>
-          </>
-        )}
-      </Seccion>
-      <Seccion titulo="Progreso">
+      <Seccion>
         <div className="mb-6">
           <ProgresoPdfSelector
             alumnoId={a.id}
@@ -429,7 +411,7 @@ async function ProgresoVista({
               </TableRow>
             </TableHeader>
             <TableBody>
-              {sesiones.map((s) => (
+              {cortarPagina(sesiones, pagina).map((s) => (
                 <TableRow key={s.clave}>
                   <TableCell className="whitespace-nowrap">{formatFecha(s.fecha)}</TableCell>
                   <TableCell className="font-medium text-foreground">{s.rutinaNombre}</TableCell>
@@ -448,6 +430,12 @@ async function ProgresoVista({
             </TableBody>
           </Table>
         )}
+        <Paginador
+          pathname={`/protected/alumnos/${a.id}`}
+          query={{ vista: "progreso", tab: "ejercicios", anio: anioFiltro, mes: mesFiltro }}
+          pagina={pagina}
+          total={sesiones.length}
+        />
       </Seccion>
 
       <Seccion titulo="Progreso por ejercicio">
@@ -461,18 +449,20 @@ async function ProgresoVista({
       <Seccion titulo="Medidas corporales">
         {avanceOk && <Aviso>Avance registrado correctamente.</Aviso>}
         <div className="mb-5">
-          <NuevoAvance action={createAvance.bind(null, a.id)} />
+          <NuevoAvance
+            action={createAvance.bind(null, a.id)}
+            acciones={
+              <GraficoPesoDialog
+                hoy={hoy}
+                pesos={historialAvances
+                  .filter((av) => av.peso_kg != null)
+                  .map((av) => ({ x: av.fecha, y: av.peso_kg! }))}
+              />
+            }
+          />
         </div>
 
         <div>
-          <div className="mb-6">
-            <BarChart
-              data={historialAvances
-                .filter((av) => av.peso_kg != null)
-                .map((av) => ({ x: av.fecha, y: av.peso_kg! }))}
-              unidad=" kg"
-            />
-          </div>
           {historialAvances.length === 0 ? (
             <p className="py-6 text-center text-sm text-muted-foreground">
               Aún no hay avances registrados para este alumno.
@@ -518,6 +508,91 @@ async function ProgresoVista({
         </div>
       </Seccion>
       )}
+    </>
+  );
+}
+
+/** Spec 95: evaluaciones de la ficha. La biompedancia son las mediciones TANITA de `avances`. */
+async function EvaluacionVista({
+  alumno: a,
+  tab,
+  hoy,
+  avanceOk,
+}: {
+  alumno: Alumno;
+  tab?: string;
+  hoy: string;
+  avanceOk: boolean;
+}) {
+  const tabs = [
+    // Igual que Medidas corporales: solo con Medición corporal habilitada.
+    ...(a.medicion_corporal_habilitada ? [["biompedancia", "Biompedancia"]] : []),
+    ["salud", "Salud"],
+    ["cardio", "Cardiovascular"],
+    ["priorizacion", "Priorización"],
+  ];
+  const activa = tabs.find(([value]) => value === tab)?.[0] ?? tabs[0][0];
+  const titulo = tabs.find(([value]) => value === activa)![1];
+  const supabase = await createClient();
+
+  let contenido: React.ReactNode;
+  if (activa === "biompedancia") {
+    const { data } = await supabase
+      .from("avances")
+      .select("*")
+      .eq("alumno_id", a.id)
+      .order("fecha", { ascending: false });
+    const avances = (data ?? []) as Avance[];
+    contenido = (
+      <>
+        {avanceOk && <Aviso>Avance registrado correctamente.</Aviso>}
+        <div className="mb-5">
+          <NuevoAvance action={createAvance.bind(null, a.id)} origen="biompedancia" />
+        </div>
+        {avances.some(tieneTanita) ? (
+          <TablaTanita avances={avances} sexo={a.sexo} paginado />
+        ) : (
+          <p className="py-6 text-center text-sm text-muted-foreground">
+            Aún no hay mediciones de biompedancia para este alumno.
+          </p>
+        )}
+      </>
+    );
+  } else {
+    const tipo = activa as TipoEvaluacion;
+    const { data, error } = await supabase
+      .from("evaluaciones_alumno")
+      .select("*")
+      .eq("alumno_id", a.id)
+      .eq("tipo", tipo)
+      .order("fecha", { ascending: false });
+    contenido = error ? (
+      <p className="py-6 text-center text-sm text-destructive">
+        No se pudieron cargar las evaluaciones. Intenta de nuevo.
+      </p>
+    ) : (
+      <EvaluacionPanel
+        key={tipo}
+        alumnoId={a.id}
+        tipo={tipo}
+        evaluaciones={(data ?? []) as EvaluacionAlumno[]}
+        hoy={hoy}
+        rut={`${a.rut}-${a.dig_ver}`}
+        fechaNacimiento={a.fecha_nacimiento}
+      />
+    );
+  }
+
+  return (
+    <>
+      <div className="flex flex-wrap items-center gap-1 self-start rounded-full border border-border p-1">
+        {tabs.map(([value, label]) => (
+          <Button key={value} asChild size="sm" variant={activa === value ? "default" : "ghost"}>
+            <Link href={`/protected/alumnos/${a.id}?vista=evaluacion&tab=${value}`}>{label}</Link>
+          </Button>
+        ))}
+      </div>
+      <Seccion titulo={titulo}>{contenido}</Seccion>
     </>
   );
 }

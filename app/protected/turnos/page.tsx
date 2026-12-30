@@ -17,7 +17,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { getPerfilActual } from "@/lib/perfil";
 import { createClient } from "@/lib/supabase/server";
-import { construirSlots, diasDeLaSemana, grillaMes, hoyIso } from "@/lib/turnos";
+import { construirSlots, diasDeLaSemana, grillaMes, hoyIso, mapaBloqueos } from "@/lib/turnos";
 import type { Alumno, HorarioDisponible, ReservaConAlumno } from "@/lib/types";
 
 // Contenido dinámico por usuario (sesión y datos del gimnasio); mismo criterio que el layout.
@@ -45,7 +45,7 @@ export default async function TurnosPage({
   const rango = rangoDeFechas(vista, fecha);
   const supabase = await createClient();
 
-  const [{ data: horarios }, { data: reservasRango }, { data: alumnos }, { data: alertas }] =
+  const [{ data: horarios }, { data: reservasRango }, { data: alumnos }, { data: alertas }, { data: bloqueos }] =
     await Promise.all([
       supabase
         .from("horarios_disponibles")
@@ -70,6 +70,12 @@ export default async function TurnosPage({
         .eq("atendido_por_dueno", false)
         .order("updated_at", { ascending: false })
         .limit(20),
+      supabase
+        .from("dias_bloqueados")
+        .select("fecha, motivo")
+        .eq("gimnasio_id", perfilData.perfil.gimnasio_id)
+        .gte("fecha", rango[0])
+        .lte("fecha", rango[rango.length - 1]),
     ]);
 
   const listaHorarios = (horarios ?? []) as HorarioDisponible[];
@@ -118,6 +124,7 @@ export default async function TurnosPage({
             vista={vista}
             fecha={fecha}
             slots={slots}
+            bloqueos={mapaBloqueos(bloqueos)}
             alumnos={(alumnos ?? []) as Pick<Alumno, "id" | "nombres" | "apellidos">[]}
             crearReserva={crearReservaDueno}
             cancelarReserva={cancelarReservaDueno}

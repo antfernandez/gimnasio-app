@@ -13,7 +13,7 @@ import {
 import { Card, CardContent } from "@/components/ui/card";
 import { getAlumnoActual } from "@/lib/alumno-portal";
 import { createClient } from "@/lib/supabase/server";
-import { construirSlots, diasDeLaSemana, grillaMes, hoyIso } from "@/lib/turnos";
+import { construirSlots, diasDeLaSemana, grillaMes, hoyIso, mapaBloqueos } from "@/lib/turnos";
 import type { DisponibilidadTurno, HorarioDisponible, Reserva } from "@/lib/types";
 
 // Contenido dinámico por usuario (sesión y datos del gimnasio); mismo criterio que el layout.
@@ -53,7 +53,7 @@ export default async function PortalTurnosPage({
   const rango = rangoDeFechas(vista, fecha);
   const supabase = await createClient();
 
-  const [{ data: horarios }, { data: disponibilidad }, { data: misReservas }] =
+  const [{ data: horarios }, { data: disponibilidad }, { data: misReservas }, { data: bloqueos }] =
     await Promise.all([
       supabase.from("horarios_disponibles").select("*").eq("gimnasio_id", alumno.gimnasio_id),
       supabase.rpc("turnos_disponibilidad", {
@@ -65,6 +65,12 @@ export default async function PortalTurnosPage({
         .from("reservas")
         .select("*")
         .eq("alumno_id", alumno.id)
+        .gte("fecha", rango[0])
+        .lte("fecha", rango[rango.length - 1]),
+      supabase
+        .from("dias_bloqueados")
+        .select("fecha, motivo")
+        .eq("gimnasio_id", alumno.gimnasio_id)
         .gte("fecha", rango[0])
         .lte("fecha", rango[rango.length - 1]),
     ]);
@@ -135,6 +141,7 @@ export default async function PortalTurnosPage({
             vista={vista}
             fecha={fecha}
             slots={slots}
+            bloqueos={mapaBloqueos(bloqueos)}
             alumnoActualId={alumno.id}
             diasPlan={diasPlan}
             agendadasSemana={agendadasSemana}

@@ -1,11 +1,19 @@
 "use client";
 
 import { Eye, X } from "lucide-react";
-import { useRef } from "react";
+import { Fragment, useRef } from "react";
 
 import { IconAction } from "@/components/ui/icon-action";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
 import { formatFecha } from "@/lib/format";
-import { listarMedidas } from "@/lib/medidas";
+import { agruparMedidas, listarMedidas } from "@/lib/medidas";
 import type { MedidasAvance } from "@/lib/types";
 
 type Props = {
@@ -20,6 +28,8 @@ export function MedidasDialog({ fecha, pesoKg, medidas }: Props) {
   const ref = useRef<HTMLDialogElement>(null);
   const lista = listarMedidas(medidas);
   if (lista.length === 0) return null;
+  const { simples, pares } = agruparMedidas(medidas);
+  const cm = (v: number | undefined) => (v != null ? `${v} cm` : "—");
 
   return (
     <>
@@ -48,14 +58,59 @@ export function MedidasDialog({ fecha, pesoKg, medidas }: Props) {
             <X className="h-4 w-4" />
           </button>
         </div>
-        <dl className="grid grid-cols-2 gap-x-6 gap-y-2 text-sm">
-          {lista.map((m) => (
-            <div key={m.etiqueta} className="flex justify-between gap-2 border-b border-border/60 pb-1">
-              <dt className="text-muted-foreground">{m.etiqueta}</dt>
-              <dd className="font-medium">{m.valor} cm</dd>
-            </div>
-          ))}
-        </dl>
+        <div className="flex max-h-[70vh] flex-col gap-5 overflow-y-auto">
+          {simples.length > 0 && (
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Medida</TableHead>
+                  <TableHead>Valor</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {simples.map((m) => (
+                  <TableRow key={m.etiqueta}>
+                    <TableCell className="w-1/3 py-2">{m.etiqueta}</TableCell>
+                    <TableCell className="py-2 font-medium text-foreground">{cm(m.valor)}</TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          )}
+          {pares.length > 0 && (
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Zona</TableHead>
+                  <TableHead>Izquierda</TableHead>
+                  <TableHead>Derecha</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {pares.map((p) => (
+                  <Fragment key={p.zona}>
+                    {(p.izq != null || p.der != null) && (
+                      <TableRow>
+                        <TableCell className="w-1/3 py-2">{p.zona}</TableCell>
+                        <TableCell className="w-1/3 py-2 font-medium text-foreground">{cm(p.izq)}</TableCell>
+                        <TableCell className="py-2 font-medium text-foreground">{cm(p.der)}</TableCell>
+                      </TableRow>
+                    )}
+                    {p.antiguo != null && (
+                      <TableRow>
+                        <TableCell className="w-1/3 py-2">{p.zona}</TableCell>
+                        <TableCell colSpan={2} className="py-2 font-medium text-foreground">
+                          {cm(p.antiguo)}{" "}
+                          <span className="font-normal text-muted-foreground">(sin lado)</span>
+                        </TableCell>
+                      </TableRow>
+                    )}
+                  </Fragment>
+                ))}
+              </TableBody>
+            </Table>
+          )}
+        </div>
       </dialog>
     </>
   );

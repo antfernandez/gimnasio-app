@@ -1,5 +1,6 @@
 import Link from "next/link";
 
+import { TablaTanita } from "@/components/avances/tabla-tanita";
 import { BitacoraHistorialPortal } from "@/components/bitacora/bitacora-historial-portal";
 import { LineChart } from "@/components/charts/line-chart";
 import { TablaAvances } from "@/components/portal/tabla-avances";
@@ -8,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { getAlumnoActual } from "@/lib/alumno-portal";
 import { createClient } from "@/lib/supabase/server";
+import { tieneTanita } from "@/lib/tanita";
 import { hoyIso } from "@/lib/turnos";
 import type { Avance, RegistroRutina, Rutina } from "@/lib/types";
 
@@ -152,6 +154,16 @@ export default async function PortalProgresoPage({
             <TablaAvances avances={avances} />
           </CardContent>
         </Card>
+        {avances.some(tieneTanita) && (
+          <Card>
+            <CardContent className="pt-6">
+              <h3 className="mb-4 text-sm font-semibold uppercase tracking-wide text-muted-foreground">
+                TANITA
+              </h3>
+              <TablaTanita avances={avances} sexo={alumno!.sexo} />
+            </CardContent>
+          </Card>
+        )}
       </>
     );
   }

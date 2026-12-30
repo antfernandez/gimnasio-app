@@ -3,7 +3,8 @@ import PDFDocument from "pdfkit";
 import { formatFecha } from "@/lib/format";
 import { listarMedidas } from "@/lib/medidas";
 import { textoPlanificado, textoRealizado, type SesionProgreso } from "@/lib/progreso";
-import type { Avance } from "@/lib/types";
+import { tieneTanita } from "@/lib/tanita";
+import type { Avance, TanitaAvance } from "@/lib/types";
 
 type Punto = { etiqueta: string; valor: number };
 
@@ -204,6 +205,53 @@ export function buildProgresoPdf({
               .join(" · ") || "—",
             a.notas ?? "",
           ]),
+      );
+    }
+
+    const conTanita = avances.filter(tieneTanita).sort((a, b) => (a.fecha < b.fecha ? -1 : 1));
+    if (conTanita.length > 0) {
+      const dato = (a: Avance, campo: keyof TanitaAvance) => String(a.tanita?.[campo] ?? "—");
+      // En dos tablas: las columnas de la planilla no caben legibles en el ancho A4.
+      titulo("TANITA");
+      tabla(
+        [
+          { h: "Fecha", w: 14 },
+          { h: "Tiempo", w: 10 },
+          { h: "Peso", w: 11 },
+          { h: "% Grasa", w: 11 },
+          { h: "% Agua", w: 11 },
+          { h: "Masa músculo", w: 15 },
+          { h: "Modelo #", w: 18 },
+        ],
+        conTanita.map((a) => [
+          formatFecha(a.fecha),
+          dato(a, "hora"),
+          a.peso_kg != null ? `${a.peso_kg} kg` : "—",
+          dato(a, "grasa_pct"),
+          dato(a, "agua_pct"),
+          dato(a, "masa_muscular_kg"),
+          dato(a, "modelo"),
+        ]),
+      );
+      doc.moveDown(0.6);
+      asegurar(40);
+      tabla(
+        [
+          { h: "Fecha", w: 14 },
+          { h: "Valoración física", w: 19 },
+          { h: "Masa ósea", w: 14 },
+          { h: "DCI / BMR", w: 14 },
+          { h: "Edad metabólica", w: 20 },
+          { h: "Grasa visceral", w: 17 },
+        ],
+        conTanita.map((a) => [
+          formatFecha(a.fecha),
+          dato(a, "valoracion_fisica"),
+          dato(a, "masa_osea_kg"),
+          dato(a, "dci_bmr_kcal"),
+          dato(a, "edad_metabolica"),
+          dato(a, "grasa_visceral"),
+        ]),
       );
     }
 

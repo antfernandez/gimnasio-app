@@ -2,11 +2,13 @@ import { ArrowLeft } from "lucide-react";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 
+import { ReferenciasTanita } from "@/components/avances/tabla-tanita";
 import { Card, CardContent } from "@/components/ui/card";
 import { getAlumnoActual } from "@/lib/alumno-portal";
 import { formatFecha } from "@/lib/format";
 import { listarMedidas } from "@/lib/medidas";
 import { createClient } from "@/lib/supabase/server";
+import { listarTanita } from "@/lib/tanita";
 import type { Avance } from "@/lib/types";
 
 // Contenido dinámico por usuario (sesión y datos del gimnasio); mismo criterio que el layout.
@@ -34,6 +36,7 @@ export default async function PortalMedicionDetallePage({
   if (!data) notFound();
   const avance = data as Avance;
   const medidas = listarMedidas(avance.medidas);
+  const tanita = listarTanita(avance.tanita);
 
   return (
     <div className="flex flex-col gap-6">
@@ -78,6 +81,26 @@ export default async function PortalMedicionDetallePage({
               </ul>
             )}
           </div>
+
+          {tanita.length > 0 && (
+            <div>
+              <h3 className="mb-3 text-sm font-semibold uppercase tracking-wide text-muted-foreground">
+                TANITA
+              </h3>
+              <ul className="mb-3 grid gap-x-10 sm:grid-cols-2">
+                {tanita.map((t) => (
+                  <li
+                    key={t.etiqueta}
+                    className="flex justify-between gap-3 border-b border-border/60 py-3 text-base"
+                  >
+                    <span className="text-muted-foreground">{t.etiqueta}</span>
+                    <span className="font-medium text-foreground">{t.valor}</span>
+                  </li>
+                ))}
+              </ul>
+              <ReferenciasTanita sexo={alumno.sexo} />
+            </div>
+          )}
 
           {avance.notas && (
             <div>

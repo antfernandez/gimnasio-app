@@ -98,7 +98,7 @@ async function main() {
 
   // ---------------- A01 ----------------
   // 1/2. IDOR + RLS por tabla
-  const tablas = ["alumnos", "pagos", "rutinas", "avances", "planes", "paquetes", "reservas", "horarios_disponibles", "registros_rutina", "rutina_dias", "asistencias",
+  const tablas = ["alumnos", "pagos", "rutinas", "avances", "planes", "paquetes", "reservas", "horarios_disponibles", "registros_rutina", "rutina_dias", "asistencias", "evaluaciones_alumno",
     "sitios", "sitio_versiones", "cargas_alumnos", "solicitudes_pago", "solicitudes_cambio_plan", "solicitudes_cambio_plan_sistema",
     "cuentas_transferencia", "planes_nutricionales", "asignaciones_nutricionales", "recetas", "plan_nutricional_recetas", "rutina_plantillas", "gimnasios", "perfiles"];
   for (const [quien, u, gid] of [["dueño A", uA, gA.id], ["alumno C", uC, gA.id]]) {
@@ -168,6 +168,45 @@ async function main() {
     const r8 = await uC.client.from("sitios").update({ tema: "claro" }).eq("gimnasio_id", gA.id).select();
     rec("A01.1r", "Alumno C edita el sitio público del gimnasio", bloqueado(r8), msg(r8));
   }
+  // Spec 93: datos TANITA en avances (requiere la migración 0052).
+  {
+    const av = await admin.from("avances").insert({ gimnasio_id: gA.id, alumno_id: alC.id, fecha: hoy, tanita: { grasa_pct: 20.5 } }).select().single();
+    if (av.error) {
+      rec("S93", "Avance con datos TANITA (¿falta aplicar 0052?)", false, msg(av));
+    } else {
+      const r1 = await uC.client.from("avances").select("tanita").eq("id", av.data.id);
+      rec("S93.a", "Alumno C ve sus datos TANITA (control positivo)", !r1.error && r1.data.length === 1, msg(r1));
+      const r2 = await uC.client.from("avances").update({ tanita: { grasa_pct: 1 } }).eq("id", av.data.id).select();
+      const v = (await admin.from("avances").select("tanita").eq("id", av.data.id).single()).data;
+      rec("S93.b", "Alumno C modifica sus datos TANITA", bloqueado(r2) && v.tanita.grasa_pct === 20.5, msg(r2));
+      const r3 = await uB.client.from("avances").select("tanita").eq("id", av.data.id);
+      rec("S93.c", "Dueño B lee datos TANITA de A", vacio(r3), msg(r3));
+      for (const [i, tanita] of [{ grasa_pct: "veinte" }, { edad_metabolica: 30.5 }, { hora: "25:00" }, { otra: 1 }, { agua_pct: null }].entries()) {
+        const r = await uA.client.from("avances").update({ tanita }).eq("id", av.data.id).select();
+        rec(`S93.d${i}`, `Formato inválido rechazado: ${JSON.stringify(tanita)}`, r.error?.code === "23514", msg(r));
+      }
+      await admin.from("avances").delete().eq("id", av.data.id);
+    }
+  }
+  // Spec 95: evaluaciones del alumno (requiere la migración 0053).
+  {
+    const fila = { gimnasio_id: gA.id, alumno_id: alC.id, tipo: "salud", fecha: hoy, datos: { parq_1: "No" } };
+    const ev = await uA.client.from("evaluaciones_alumno").insert(fila).select().single();
+    rec("S95.a", "Dueño A guarda una evaluación (control positivo, ¿falta aplicar 0053?)", !ev.error, msg(ev));
+    if (!ev.error) {
+      for (const [quien, c] of [["Alumno C", uC.client], ["Dueño B", uB.client], ["Anon", anonClient()]]) {
+        const r = await c.from("evaluaciones_alumno").select("id").eq("id", ev.data.id);
+        rec(`S95.b-${quien}`, `${quien} lee la evaluación`, bloqueado(r), msg(r));
+        const w = await c.from("evaluaciones_alumno").insert({ ...fila, tipo: "cardio" });
+        rec(`S95.c-${quien}`, `${quien} inserta una evaluación en el gimnasio A`, !!w.error, msg(w));
+        const u = await c.from("evaluaciones_alumno").update({ datos: {} }).eq("id", ev.data.id).select();
+        rec(`S95.d-${quien}`, `${quien} modifica la evaluación`, bloqueado(u), msg(u));
+      }
+      const ajena = await uB.client.from("evaluaciones_alumno").insert({ ...fila, gimnasio_id: gB.id });
+      rec("S95.e", "Dueño B registra en su gimnasio un alumno de A", !!ajena.error, msg(ajena));
+      await admin.from("evaluaciones_alumno").delete().eq("id", ev.data.id);
+    }
+  }
   // 3. security definer / RPC
   {
     const rpcs = [
@@ -236,6 +275,41 @@ async function main() {
       rec(`A09.1-inserta-${quien}`, `${quien} inserta en eventos_seguridad`, !!ri.error, msg(ri));
     }
     await admin.from("eventos_seguridad").delete().eq("tipo", "prueba_owasp");
+  }
+  // Spec 92: bloqueo de días.
+  {
+    const enDias = (n) => new Date(Date.now() + n * 86400000).toISOString().slice(0, 10);
+    const fecha = enDias(30);
+    const hora = "10:00";
+    await admin.from("horarios_disponibles").insert({ gimnasio_id: gA.id, dia_semana: new Date(`${fecha}T00:00:00Z`).getUTCDay(), hora_inicio: hora, duracion_min: 60, cupos: 5 });
+    const reserva = { gimnasio_id: gA.id, alumno_id: alC.id, fecha, hora_inicio: hora, duracion_min: 60 };
+    const previa = await uA.client.from("reservas").insert({ ...reserva, creado_por: "dueño" }).select().single();
+
+    for (const [quien, c] of [["Alumno C", uC.client], ["Anon", anonClient()], ["Dueño B", uB.client]]) {
+      const ri = await c.from("dias_bloqueados").insert({ gimnasio_id: gA.id, fecha });
+      rec(`S92.1-${quien}`, `${quien} inserta un bloqueo en el gimnasio A`, !!ri.error, msg(ri));
+    }
+    const r1 = await uC.client.rpc("bloquear_dias", { p_desde: fecha, p_hasta: fecha, p_motivo: null });
+    rec("S92.2", "Alumno C ejecuta bloquear_dias", !!r1.error, msg(r1));
+
+    const r2 = await uA.client.rpc("bloquear_dias", { p_desde: fecha, p_hasta: fecha, p_motivo: "Feriado" });
+    const estado = (await admin.from("reservas").select("estado").eq("id", previa.data?.id).single()).data?.estado;
+    rec("S92.3", "Dueño A bloquea y la reserva vigente queda cancelada (control positivo)", !r2.error && r2.data === 1 && estado === "cancelada", `${msg(r2)} estado=${estado}`);
+
+    const r3 = await uC.client.from("reservas").insert({ ...reserva, creado_por: "alumno" });
+    rec("S92.4", "Alumno C reserva en un día bloqueado", !!r3.error?.message.includes("dia_bloqueado"), msg(r3));
+    const r4 = await uA.client.from("reservas").insert({ ...reserva, creado_por: "dueño", sobrecupo: true });
+    rec("S92.5", "Dueño A reserva con sobrecupo en un día bloqueado", !!r4.error?.message.includes("dia_bloqueado"), msg(r4));
+    const r5 = await uA.client.from("reservas").update({ estado: "reservada" }).eq("id", previa.data?.id).select();
+    rec("S92.6", "Dueño A revive una reserva en un día bloqueado", !!r5.error, msg(r5));
+    for (const [quien, c] of [["Alumno C", uC.client], ["Dueño B", uB.client]]) {
+      const rd = await c.from("dias_bloqueados").delete().eq("gimnasio_id", gA.id).select();
+      rec(`S92.7-${quien}`, `${quien} borra un bloqueo del gimnasio A`, bloqueado(rd), msg(rd));
+    }
+    const r6 = await uB.client.from("dias_bloqueados").select("id").eq("gimnasio_id", gA.id);
+    rec("S92.8", "Dueño B lee los bloqueos de A", vacio(r6), msg(r6));
+    const r7 = await uC.client.from("dias_bloqueados").select("id").eq("gimnasio_id", gA.id);
+    rec("S92.9", "Alumno C ve los bloqueos de su gimnasio (control positivo)", !r7.error && r7.data.length === 1, msg(r7));
   }
   // Anon
   {

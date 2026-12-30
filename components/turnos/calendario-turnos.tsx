@@ -33,6 +33,8 @@ export interface SlotOcupado extends SlotBase {
   reservas: ReservaConAlumno[];
 }
 
+type Bloqueos = Record<string, string | null>;
+
 type AlumnoOpcion = { id: string; nombres: string; apellidos: string };
 
 type Props = {
@@ -40,6 +42,8 @@ type Props = {
   vista: Vista;
   fecha: string;
   slots: SlotOcupado[];
+  /** Spec 92: fecha bloqueada -> motivo. */
+  bloqueos: Bloqueos;
   alumnoActualId?: string;
   /** Días/semana del plan del alumno (cupo contratado); solo rol alumno. */
   diasPlan?: number | null;
@@ -75,7 +79,7 @@ function claveSlot(fecha: string, horaInicio: string): string {
 }
 
 export function CalendarioTurnos(props: Props) {
-  const { vista, fecha, slots } = props;
+  const { vista, fecha, slots, bloqueos } = props;
   // Se guarda solo la CLAVE del slot elegido (no el objeto), y se recalcula desde
   // `slots` en cada render — así, cuando una acción (reservar/cancelar/reprogramar)
   // dispara `revalidatePath` y el servidor manda `slots` frescos, el panel de
@@ -110,11 +114,12 @@ export function CalendarioTurnos(props: Props) {
         <CupoContratado diasPlan={props.diasPlan} agendadas={props.agendadasSemana ?? 0} />
       )}
 
-      {vista === "mes" && <VistaMes fecha={fecha} slots={slots} diasPropios={diasPropios} />}
+      {vista === "mes" && <VistaMes fecha={fecha} slots={slots} bloqueos={bloqueos} diasPropios={diasPropios} />}
       {vista === "semana" && (
         <VistaSemana
           fecha={fecha}
           slots={slots}
+          bloqueos={bloqueos}
           rol={props.rol}
           alumnoActualId={props.alumnoActualId}
           diasPropios={diasPropios}
@@ -126,6 +131,7 @@ export function CalendarioTurnos(props: Props) {
         <VistaDia
           fecha={fecha}
           slots={slots}
+          bloqueos={bloqueos}
           rol={props.rol}
           alumnoActualId={props.alumnoActualId}
           claveSeleccionada={claveSeleccionada}
@@ -136,6 +142,7 @@ export function CalendarioTurnos(props: Props) {
       {(vista === "semana" || vista === "dia") && slotSeleccionado && (
         <PanelDetalle
           slot={slotSeleccionado}
+          cerrado={slotSeleccionado.fecha in bloqueos}
           rol={props.rol}
           alumnoActualId={props.alumnoActualId}
           limiteAlcanzado={limiteAlcanzado}
@@ -225,10 +232,12 @@ function formatFechaLarga(fechaIso: string): string {
 function VistaMes({
   fecha,
   slots,
+  bloqueos,
   diasPropios,
 }: {
   fecha: string;
   slots: SlotOcupado[];
+  bloqueos: Bloqueos;
   diasPropios: Set<string>;
 }) {
   const dias = grillaMes(fecha);
@@ -257,6 +266,7 @@ function VistaMes({
           const pct = cupos > 0 ? ocupados / cupos : 0;
           const [, , dNum] = dia.split("-");
           const conClase = diasPropios.has(dia);
+          const cerrado = dia in bloqueos;
 
           return (
             <Link
@@ -264,7 +274,7 @@ function VistaMes({
               href={hrefVista("dia", dia)}
               className={`flex flex-col gap-1 rounded-[9px] border p-2 transition-colors hover:border-primary ${
                 conClase ? "border-2 border-primary ring-1 ring-primary" : "border-border"
-              } ${esMismoMes(dia, fecha) ? "" : "opacity-40"} ${ocupacionColor(pct)}`}
+              } ${esMismoMes(dia, fecha) ? "" : "opacity-40"} ${cerrado ? "bg-muted" : ocupacionColor(pct)}`}
             >
               <span className="flex items-center gap-1 font-medium text-foreground">
                 {Number(dNum)}
@@ -276,7 +286,11 @@ function VistaMes({
                   />
                 )}
               </span>
-              {slotsDelDia.length > 0 && (
+              {cerrado ? (
+                <span className="text-[0.65rem] font-semibold text-muted-foreground">
+                  Cerrado
+                </span>
+              ) : slotsDelDia.length > 0 && (
                 <span className="text-[0.65rem] text-muted-foreground">
                   {ocupados}/{cupos} cupos
                 </span>
@@ -300,6 +314,7 @@ function VistaMes({
 export function VistaSemana({
   fecha,
   slots,
+  bloqueos = {},
   rol,
   alumnoActualId,
   diasPropios,
@@ -308,6 +323,7 @@ export function VistaSemana({
 }: {
   fecha: string;
   slots: SlotOcupado[];
+  bloqueos?: Bloqueos;
   rol: "dueño" | "alumno";
   alumnoActualId?: string;
   diasPropios?: Set<string>;
@@ -319,7 +335,7 @@ export function VistaSemana({
 
   const horas = Array.from(new Set(slots.map((s) => s.horaInicio))).sort();
 
-  if (horas.length === 0) {
+  if (horas.length === 0 && !dias.some((d) => d in bloqueos)) {
     return (
       <p className="py-10 text-center text-sm text-muted-foreground">
         No hay horarios configurados para esta semana.
@@ -345,6 +361,9 @@ export function VistaSemana({
           >
             {NOMBRES_DIA_CORTO[diaSemanaDeFecha(d)]}{" "}
             <span className="text-muted-foreground">{d.slice(8, 10)}</span>
+            {d in bloqueos && (
+              <div className="text-[0.65rem] font-semibold text-muted-foreground">Cerrado</div>
+            )}
           </div>
         ))}
         {horas.map((hora) => (
@@ -355,6 +374,17 @@ export function VistaSemana({
             {dias.map((d) => {
               const slot = slots.find((s) => s.fecha === d && s.horaInicio === hora);
               if (!slot) return <div key={`${d}-${hora}`} />;
+              // En un día cerrado solo quedan a la vista los turnos con sesiones.
+              if (d in bloqueos && !slot.reservas.some((r) => r.estado !== "cancelada")) {
+                return (
+                  <div
+                    key={`${d}-${hora}`}
+                    className="rounded-[7px] border border-border bg-muted p-1.5 text-center text-muted-foreground"
+                  >
+                    —
+                  </div>
+                );
+              }
               const esPropio =
                 rol === "alumno" &&
                 slot.reservas.some(
@@ -395,6 +425,7 @@ export function VistaSemana({
 function VistaDia({
   fecha,
   slots,
+  bloqueos,
   rol,
   alumnoActualId,
   claveSeleccionada,
@@ -402,16 +433,19 @@ function VistaDia({
 }: {
   fecha: string;
   slots: SlotOcupado[];
+  bloqueos: Bloqueos;
   rol: "dueño" | "alumno";
   alumnoActualId?: string;
   claveSeleccionada: string | null;
   onSeleccionar: (s: SlotOcupado) => void;
 }) {
+  const cerrado = fecha in bloqueos;
   const delDia = slots
     .filter((s) => s.fecha === fecha)
+    .filter((s) => !cerrado || s.reservas.some((r) => r.estado !== "cancelada"))
     .sort((a, b) => a.horaInicio.localeCompare(b.horaInicio));
 
-  if (delDia.length === 0) {
+  if (delDia.length === 0 && !cerrado) {
     return (
       <p className="py-10 text-center text-sm text-muted-foreground">
         No hay turnos configurados para este día.
@@ -421,6 +455,12 @@ function VistaDia({
 
   return (
     <div className="flex flex-col gap-2">
+      {cerrado && (
+        <p className="rounded-[9px] border border-border bg-muted p-3 text-sm text-foreground">
+          <span className="font-semibold">Cerrado</span>
+          {bloqueos[fecha] ? `: ${bloqueos[fecha]}` : ""}
+        </p>
+      )}
       {delDia.map((slot) => {
         const seleccionado = claveSeleccionada === claveSlot(slot.fecha, slot.horaInicio);
         const esPropio =
@@ -467,6 +507,7 @@ function VistaDia({
 
 function PanelDetalle({
   slot,
+  cerrado,
   rol,
   alumnoActualId,
   limiteAlcanzado,
@@ -479,6 +520,7 @@ function PanelDetalle({
   onCerrar,
 }: {
   slot: SlotOcupado;
+  cerrado: boolean;
   rol: "dueño" | "alumno";
   alumnoActualId?: string;
   limiteAlcanzado?: boolean;
@@ -571,12 +613,14 @@ function PanelDetalle({
             ))
           )}
 
-          <ReservarDuenoForm
-            slot={slot}
-            alumnos={alumnos ?? []}
-            crearReserva={crearReserva}
-            sobrecupo={!hayCupo}
-          />
+          {!cerrado && (
+            <ReservarDuenoForm
+              slot={slot}
+              alumnos={alumnos ?? []}
+              crearReserva={crearReserva}
+              sobrecupo={!hayCupo}
+            />
+          )}
         </div>
       )}
 
@@ -613,6 +657,8 @@ function PanelDetalle({
                 </div>
               )}
             </div>
+          ) : cerrado ? (
+            <p className="text-sm text-muted-foreground">Este día está cerrado.</p>
           ) : limiteAlcanzado ? (
             <p className="text-sm text-destructive">
               Ya agendaste todas las clases que incluye tu plan esta semana. Cancela o

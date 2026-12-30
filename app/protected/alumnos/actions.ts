@@ -9,10 +9,11 @@ import { estadoPlan } from "@/lib/planes";
 import { parseRut } from "@/lib/rut";
 import { registrarEvento } from "@/lib/seguridad-eventos";
 import { createClient } from "@/lib/supabase/server";
+import { leerNumero, leerTanita } from "@/lib/tanita";
 import { resetearClave, type ResetClaveState } from "@/lib/reset-clave";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { hoyIso } from "@/lib/turnos";
-import type { MedidasAvance } from "@/lib/types";
+import type { Avance, MedidasAvance } from "@/lib/types";
 
 export type AlumnoFormState = {
   error?: string;
@@ -344,6 +345,10 @@ export async function actualizarMembresia(
 
 export type AvanceFormState = {
   error?: string;
+  /** Spec 93: ya hay un avance en la fecha; se ofrece completarlo. */
+  existe?: boolean;
+  /** Lo digitado, para no perderlo cuando el formulario se devuelve. */
+  valores?: Record<string, string>;
 };
 
 const CAMPOS_MEDIDA: (keyof MedidasAvance)[] = [
@@ -379,48 +384,95 @@ export async function createAvance(
   formData: FormData,
 ): Promise<AvanceFormState> {
   const trim = (key: string) => String(formData.get(key) ?? "").trim();
+  const valores = Object.fromEntries(
+    [...formData.entries()].map(([clave, valor]) => [clave, String(valor)]),
+  );
+  const fallo = (error: string) => ({ error, valores });
 
   const fecha = trim("fecha");
   if (!fecha) {
-    return { error: "Selecciona una fecha." };
+    return fallo("Selecciona una fecha.");
   }
 
   const pesoInput = trim("peso_kg");
   let pesoKg: number | null = null;
   if (pesoInput) {
-    pesoKg = Number(pesoInput);
-    if (!Number.isFinite(pesoKg) || pesoKg <= 0) {
-      return { error: "Ingresa un peso válido." };
+    pesoKg = leerNumero(pesoInput, "decimal");
+    if (pesoKg === null || pesoKg <= 0) {
+      return fallo("Ingresa un peso válido.");
     }
   }
 
   const medidas = readMedidas(formData);
+  const lectura = leerTanita(formData);
+  if ("error" in lectura) return fallo(lectura.error);
+  const { tanita } = lectura;
+  const hayTanita = Object.keys(tanita).length > 0;
   const notas = trim("notas") || null;
 
-  if (pesoKg === null && Object.keys(medidas).length === 0 && !notas) {
-    return { error: "Registra al menos el peso, una medida o una nota." };
+  if (pesoKg === null && Object.keys(medidas).length === 0 && !hayTanita && !notas) {
+    return fallo("Registra al menos el peso, una medida, un dato TANITA o una nota.");
   }
 
   const perfilData = await getPerfilActual();
   if (!perfilData) redirect("/auth/login");
 
   const supabase = await createClient();
-  const { error } = await supabase.from("avances").insert({
-    gimnasio_id: perfilData.perfil.gimnasio_id,
-    alumno_id: alumnoId,
-    registrado_por: perfilData.perfil.id,
-    fecha,
-    peso_kg: pesoKg,
-    medidas,
-    notas,
-  });
+  const modo = trim("modo");
+  let previo: Avance | null = null;
+
+  if (modo !== "nuevo") {
+    const { data, error } = await supabase
+      .from("avances")
+      .select("*")
+      .eq("alumno_id", alumnoId)
+      .eq("gimnasio_id", perfilData.perfil.gimnasio_id)
+      .eq("fecha", fecha)
+      .order("created_at", { ascending: false })
+      .limit(1);
+    if (error) return fallo("No se pudo registrar el avance. Intenta de nuevo.");
+    previo = (data?.[0] as Avance | undefined) ?? null;
+    if (previo && modo !== "completar") {
+      return { existe: true, valores };
+    }
+  }
+
+  // Al completar, lo digitado reemplaza solo su propio campo; el resto se conserva.
+  // `tanita` se envía solo si hay datos, para no exigir la migración 0052 al resto.
+  const { error } = previo
+    ? await supabase
+        .from("avances")
+        .update({
+          peso_kg: pesoKg ?? previo.peso_kg,
+          medidas: { ...previo.medidas, ...medidas },
+          ...(hayTanita && { tanita: { ...previo.tanita, ...tanita } }),
+          notas: [previo.notas, notas].filter(Boolean).join("\n") || null,
+        })
+        .eq("id", previo.id)
+        .select("id")
+        .single()
+    : await supabase.from("avances").insert({
+        gimnasio_id: perfilData.perfil.gimnasio_id,
+        alumno_id: alumnoId,
+        registrado_por: perfilData.perfil.id,
+        fecha,
+        peso_kg: pesoKg,
+        medidas,
+        ...(hayTanita && { tanita }),
+        notas,
+      });
 
   if (error) {
-    return { error: "No se pudo registrar el avance. Intenta de nuevo." };
+    return fallo("No se pudo registrar el avance. Intenta de nuevo.");
   }
 
   revalidatePath(`/protected/alumnos/${alumnoId}`);
-  redirect(`/protected/alumnos/${alumnoId}?vista=progreso&avance=1`);
+  revalidatePath("/portal", "layout");
+  const destino =
+    trim("origen") === "biompedancia"
+      ? "vista=evaluacion&tab=biompedancia"
+      : "vista=progreso&tab=medidas";
+  redirect(`/protected/alumnos/${alumnoId}?${destino}&avance=1`);
 }
 
 /** Spec 91: el dueño/a resetea la clave de un alumno de su gimnasio. */
