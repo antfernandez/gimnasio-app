@@ -16,7 +16,7 @@ type Props = {
     state: AlumnoFormState,
     formData: FormData,
   ) => Promise<AlumnoFormState>;
-  /** Alumno existente: solo se editan teléfono, correo y ficha de salud. */
+  /** Alumno existente: RUT, nombres, apellidos y fecha de nacimiento quedan bloqueados. */
   alumno?: Alumno;
   submitLabel: string;
   /** Acciones adicionales junto al botón de guardar (p. ej. dar de baja / activar). */
@@ -116,7 +116,6 @@ export function AlumnoForm({ action, alumno, submitLabel, acciones, accionTitulo
             name="fecha_inicio"
             type="date"
             defaultValue={alumno?.fecha_inicio ?? hoy}
-            disabled={!!alumno}
             required
           />
         </div>

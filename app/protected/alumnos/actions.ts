@@ -65,6 +65,13 @@ function readAlumnoForm(formData: FormData): AlumnoInput {
   };
 }
 
+/** AAAA-MM-DD de un día que existe (descarta, p. ej., 30 de febrero). */
+function esFechaIso(valor: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(valor)) return false;
+  const fecha = new Date(`${valor}T00:00:00Z`);
+  return !Number.isNaN(fecha.getTime()) && fecha.toISOString().startsWith(valor);
+}
+
 function validateAlumnoInput(data: AlumnoInput): string | null {
   if (!data.nombres || !data.apellidos) {
     return "Nombres y apellidos son obligatorios.";
@@ -122,9 +129,10 @@ export async function createAlumno(
   redirect("/protected/alumnos?creado=1");
 }
 
-/** Spec 14: con el alumno ya creado solo se modifican teléfono, correo y ficha de
- * salud; el resto (RUT, nombre, fechas) queda bloqueado y el plan se cambia desde
- * "Membresía". Se arma el update campo a campo para no pisar nada más. */
+/** Spec 14: con el alumno ya creado se modifican teléfono, correo, ficha de salud y
+ * fecha de inicio (Spec 98); el resto (RUT, nombre, fecha de nacimiento) queda bloqueado
+ * y el plan se cambia desde "Membresía". Se arma el update campo a campo para no pisar
+ * nada más. */
 export async function updateAlumno(
   id: string,
   _prevState: AlumnoFormState,
@@ -133,6 +141,9 @@ export async function updateAlumno(
   const data = readAlumnoForm(formData);
   if (!data.email || !EMAIL_RE.test(data.email)) {
     return { error: "El correo electrónico es obligatorio y debe ser válido." };
+  }
+  if (!data.fecha_inicio || !esFechaIso(data.fecha_inicio)) {
+    return { error: "La fecha de inicio es obligatoria y debe ser válida." };
   }
   const supabase = await createClient();
 
@@ -154,6 +165,7 @@ export async function updateAlumno(
     .update({
       email: data.email,
       telefono: data.telefono,
+      fecha_inicio: data.fecha_inicio,
       alergias: data.alergias,
       enfermedades: data.enfermedades,
       lesiones: data.lesiones,
